@@ -10,7 +10,8 @@
 # an OAuth client secret for tag:jetsons; without one, join by hand),
 # SSH_PUBKEY (default ~/.ssh/id_ed25519.pub), WIFI_SSID (default RHIT-OPEN),
 # XORRISO (default xorriso). --dev writes and verifies the stick: /dev/sdX on
-# Linux, /dev/diskN on macOS (brew install xorriso).
+# Linux, /dev/diskN on macOS (brew install xorriso openssl, with Homebrew's
+# openssl first on PATH: the system LibreSSL cannot hash the password).
 # see README.md for design rationale
 set -euo pipefail
 ROBOT="" ISO="" OUT="" DEV=""
@@ -33,6 +34,17 @@ PWFILE="$HOME/.config/thornbots/robot-password"
 XORRISO="${XORRISO:-xorriso}"
 SSH_PUBKEY="${SSH_PUBKEY:-$HOME/.ssh/id_ed25519.pub}"
 HERE="$(dirname "$(readlink -f "$0")")"
+# Assigned here, not inside printf, so a failed command stops the build.
+PASSWORD_HASH=$(openssl passwd -6 "$ROBOT_PASSWORD") || PASSWORD_HASH=""
+hash_re='^\$6\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{86}$'
+[[ $PASSWORD_HASH =~ $hash_re ]] || {
+    echo "openssl did not return a SHA-512 password hash; on macOS put Homebrew's openssl first on PATH" >&2
+    exit 1
+}
+SSH_KEY=$(cat "$SSH_PUBKEY") && [ -n "$SSH_KEY" ] || {
+    echo "no SSH public key in $SSH_PUBKEY; set SSH_PUBKEY" >&2
+    exit 1
+}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 
 # ── GRUB: default into the NVMe entry, no menu wait, our flags on it
@@ -51,8 +63,8 @@ cp "$HERE/oem-iso-cfg.sh" "$HERE/finish-boot-order.sh" "$HERE/nvme_boot_entry.py
     echo "ROBOT=$ROBOT"
     echo "ROBOT_USER=nano-$ROBOT"
     echo "ROBOT_HOSTNAME=ts-nano-$ROBOT"
-    printf 'PASSWORD_HASH=%q\n' "$(openssl passwd -6 "$ROBOT_PASSWORD")"
-    printf 'SSH_PUBKEY=%q\n' "$(cat "$SSH_PUBKEY")"
+    printf 'PASSWORD_HASH=%q\n' "$PASSWORD_HASH"
+    printf 'SSH_PUBKEY=%q\n' "$SSH_KEY"
     printf 'TS_AUTHKEY=%q\n' "${TS_AUTHKEY:-}"
     printf 'WIFI_SSID=%q\n' "${WIFI_SSID:-RHIT-OPEN}"
     echo "WS_REPO=https://github.com/Thornbots/thornbots_workspace.git"
