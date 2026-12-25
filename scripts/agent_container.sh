@@ -44,7 +44,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 DEXEC="$SELF/dexec.sh"
 LABEL=thornbots.agent
-LOCK=/tmp/thornbots-agent.lock
+LOCK=/tmp/thornbots-agent.flock
 DOM_MIN=100
 DOM_MAX=199
 OS="$(uname -s)"
@@ -68,22 +68,31 @@ OWN_VOLUMES=()
 OWN_COLIMA=0
 OWN_NETWORK=""
 RUN_PID=""
+# A kernel lock on fd 9, dropped when its holders exit, so a lock is never stale.
+# The file stays; never delete it. Read-only open lets other users lock it too.
+# Children that outlive us (colima's daemons) must not inherit fd 9.
 lock() {
-    local i=0 pid
-    until mkdir "$LOCK" 2>/dev/null; do
-        pid="$(cat "$LOCK/pid" 2>/dev/null || true)"
-        if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -rf "$LOCK"; continue; fi
-        i=$((i + 1)); [ "$i" -le 1800 ] || die "lock $LOCK held by pid ${pid:-?} for 30 min"
-        sleep 1
+    local i=0 rc
+    [ -e "$LOCK" ] || (umask 022 && : >>"$LOCK") || die "cannot create lock $LOCK"
+    exec 9<"$LOCK" || die "cannot open lock $LOCK"
+    while :; do
+        rc=0
+        # One second per try, so traps still run while we wait.
+        if [ "$OS" = Darwin ]; then lockf -s -t 1 9 || rc=$?
+        else flock -E 75 -w 1 9 || rc=$?; fi
+        [ "$rc" -ne 0 ] || break
+        [ "$rc" -eq 75 ] || die "cannot lock $LOCK (exit $rc)"
+        i=$((i + 1)); [ "$i" -lt 1800 ] || die "lock $LOCK still held after 30 min"
     done
-    echo $$ >"$LOCK/pid"; HELD=1
+    HELD=1
 }
-unlock() { [ "$HELD" -eq 1 ] && rm -rf "$LOCK"; HELD=0; return 0; }
+unlock() { [ "$HELD" -eq 0 ] || exec 9<&-; HELD=0; return 0; }
 
 colima_up() {
     [ "$OS" = Darwin ] || return 0
     command -v colima >/dev/null || die "colima not found"
-    colima status >/dev/null 2>&1 || { say "starting colima"; OWN_COLIMA=1; colima start >&2 || die "colima start failed"; }
+    colima status >/dev/null 2>&1 9<&- \
+        || { say "starting colima"; OWN_COLIMA=1; colima start >&2 9<&- || die "colima start failed"; }
     [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.colima/default/docker.sock" ] \
         && export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
     return 0
@@ -93,7 +102,7 @@ colima_up() {
 # runs the unit after Docker recreates DOCKER-USER; Colima boots Docker normally.
 colima_guard() {
     [ "$OS" = Darwin ] || return 0
-    colima ssh -- sudo sh -s <<'GUARD' || die "cannot install Colima DDS egress guard"
+    colima ssh -- sudo sh -s 9<&- <<'GUARD' || die "cannot install Colima DDS egress guard"
 set -eu
 cat >/usr/local/sbin/thornbots-agent-guard <<'SCRIPT'
 #!/bin/sh
@@ -128,14 +137,14 @@ GUARD
 # A failed `docker ps` says nothing about other agents' containers: keep the VM.
 colima_stop_if_idle() {
     [ "$OS" = Darwin ] || return 0
-    colima status >/dev/null 2>&1 || return 0
+    colima status >/dev/null 2>&1 9<&- || return 0
     local running
     if ! running="$(docker ps -q)"; then
         say "colima left running: cannot list containers"
     elif [ -n "$running" ]; then
         say "colima left running: other containers are up"
     else
-        say "no containers running: stopping colima"; colima stop >&2
+        say "no containers running: stopping colima"; colima stop >&2 9<&-
     fi
 }
 
