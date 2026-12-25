@@ -280,6 +280,9 @@ before its first sim launch:
 sudo isaac_ros_common/docker/scripts/install-sim.sh
 ```
 
+On the Isaac ROS image it skips the same [rosdep keys](#rosdep-and---skip-keys)
+as the Dockerfile.
+
 ## Directory name vs. ROS package name
 
 | directory in `src/` | ROS package |
