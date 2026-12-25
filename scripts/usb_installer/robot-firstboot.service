@@ -1,7 +1,7 @@
 # robot-firstboot.service: finishes a USB-installed robot (robot-firstboot.sh).
 # Enabled by oem-iso-cfg.sh; the script disables it when setup is done.
 [Unit]
-Description=Robot first-boot setup (workspace, host setup, image build)
+Description=Robot first-boot setup (workspace, host setup, image and overlay)
 Wants=network-online.target
 After=network-online.target docker.service
 

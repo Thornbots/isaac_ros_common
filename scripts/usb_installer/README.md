@@ -13,6 +13,20 @@ unattended provisioning. Both hooks retain strict error handling but disable
 command tracing so `robot.env` credentials stay out of installer and first-boot
 journals.
 
+## First boot
+
+After host setup reboots the robot, `robot-firstboot.service` pulls the
+registry image matching the workspace branch and builds the
+[robot overlay](../../docker/README.md#building-the-robots-image). It needs the
+network until both finish.
+
+The detection model is not provisioned. Copy the ONNX (or a built engine) into
+the workspace at the path named by `ONNX_REL_PATH` (or `ENGINE_REL_PATH`) in
+`/etc/thornbots/launch.env`, then run `sudo systemctl start robot-firstboot`.
+Until the image, overlay and model are all present the unit fails, stays
+enabled and retries at each boot; `journalctl -u robot-firstboot` says what is
+missing.
+
 ## Boot handoff
 
 `reinstall_from_usb.sh --yes` preserves BootOrder and uses BootNext with the

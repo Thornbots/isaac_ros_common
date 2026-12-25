@@ -39,11 +39,31 @@ elif command == 'getent':
     print('robot-test:x:1000:1000:Robot:' + state['home'] + ':/bin/bash')
 elif command == 'tailscale' and args == ['ip', '-4']:
     print('100.64.0.1')
-elif command == 'docker':
-    print('jazzy-realsense-thornbots')
+elif command == 'git' and 'rev-parse' in args:
+    print('main')
+elif command == 'docker' and args[:2] == ['image', 'inspect']:
+    print('sha256:' + 'a' * 64)
 elif command == 'touch':
     assert args == ['--', str(marker)] or args == [str(marker.parent / 'image-done')]
     Path(args[-1]).touch()
+'''
+
+
+OVERLAY_BUILD = r'''
+import json
+import os
+from pathlib import Path
+import sys
+
+path = Path(os.environ['FIRSTBOOT_TEST_STATE'])
+state = json.loads(path.read_text())
+state['calls'].append({'command': 'overlay_build', 'args': sys.argv[1:], 'marked': False})
+path.write_text(json.dumps(state))
+workspace = Path(sys.argv[sys.argv.index('-p') + 1])
+if (workspace / '.overlay-fails').exists():
+    sys.exit(1)
+(workspace / 'install').mkdir(exist_ok=True)
+(workspace / 'install/local_setup.bash').touch()
 '''
 
 
@@ -70,6 +90,24 @@ class RobotFirstbootTest(unittest.TestCase):
         self.firstboot = self.root / 'robot-firstboot.sh'
         self.firstboot.write_text((original / 'usb_installer/robot-firstboot.sh').read_text()
                                   .replace('/var/lib/robot-firstboot', str(self.state_dir)))
+        for name in ('pull_robot_image.sh', 'build_robot_overlay.sh'):
+            shutil.copy(original / name, scripts / name)
+        (scripts / 'check_robot_image.sh').write_text('#!/bin/bash\nexit 0\n')
+        # Stands in for the overlay build inside its container.
+        (scripts / 'agent_container.sh').write_text(
+            '#!/bin/bash\nexec overlay_build "$@"\n')
+        for name in ('check_robot_image.sh', 'agent_container.sh'):
+            (scripts / name).chmod(0o755)
+        self.ws = source.parent
+        self.launch_env = self.root / 'etc/thornbots/launch.env'
+        self.launch_env.parent.mkdir()
+        self.launch_env.write_text('ENGINE_REL_PATH=model.plan\nONNX_REL_PATH=model.onnx\n')
+        (self.ws / 'model.onnx').write_text('fixture')
+        self.boot_id = self.root / 'boot_id'
+        self.boot_id.write_text('first-boot\n')
+        self.firstboot.write_text(self.firstboot.read_text()
+                                  .replace('/etc/thornbots', str(self.launch_env.parent))
+                                  .replace('/proc/sys/kernel/random/boot_id', str(self.boot_id)))
         self.setup = scripts / 'robot_setup.sh'
         self.setup.write_text((original / 'robot_setup.sh').read_text()
                               .replace('/etc/', str(self.root / 'etc') + '/'))
@@ -85,15 +123,20 @@ class RobotFirstbootTest(unittest.TestCase):
         mock = self.root / 'mock.py'
         mock.write_text(f'#!{sys.executable}\n' + MOCK)
         mock.chmod(0o755)
+        overlay = self.root / 'overlay_build.py'
+        overlay.write_text(f'#!{sys.executable}\n' + OVERLAY_BUILD)
+        overlay.chmod(0o755)
         # Mock chmod too: repeated root setup must rewrite its read-only sudoers file.
         for command in ('sudo', 'id', 'getent', 'curl', 'tailscale', 'git', 'apt-get',
                         'visudo', 'timedatectl', 'nvpmodel', 'systemctl', 'docker',
                         'isaac-ros', 'setup_workspace', 'jetson_setup', 'jetson_trim',
                         'startup_install', 'touch', 'sleep', 'chmod'):
             (self.bin / command).symlink_to(mock)
+        (self.bin / 'overlay_build').symlink_to(overlay)
         # Only these safe utilities can fall through to the host implementation.
         for command in ('bash', 'dirname', 'readlink', 'cut', 'seq', 'sed',
-                        'grep', 'env', 'mkdir'):
+                        'grep', 'env', 'mkdir', 'rmdir', 'cat', 'cmp', 'find',
+                        'mktemp', 'mv', 'rm'):
             (self.bin / command).symlink_to(shutil.which(command))
         self.state_path = self.root / 'state.json'
         self.state_path.write_text(json.dumps({
@@ -124,7 +167,7 @@ class RobotFirstbootTest(unittest.TestCase):
 
     def assert_no_image_or_reboot(self):
         commands = [call['command'] for call in self.calls()]
-        for command in ('isaac-ros', 'docker', 'nvpmodel', 'systemctl'):
+        for command in ('isaac-ros', 'docker', 'overlay_build', 'nvpmodel', 'systemctl'):
             self.assertNotIn(command, commands)
         self.assertFalse((self.state_dir / 'image-done').exists())
 
@@ -164,7 +207,7 @@ class RobotFirstbootTest(unittest.TestCase):
         self.assertEqual(commands.count('jetson_trim'), 2)
         self.assertNotIn('isaac-ros', commands)
 
-    def test_marker_precedes_power_mode_reboot_and_next_boot_builds_image(self):
+    def test_marker_precedes_power_mode_reboot_and_next_boot_prepares_image(self):
         self.configure(interrupt='nvpmodel')
         result = self.run_script()
         self.assertEqual(result.returncode, 128 + signal.SIGTERM, result.stderr)
@@ -181,12 +224,79 @@ class RobotFirstbootTest(unittest.TestCase):
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         calls = self.calls()
-        self.assertIn(['activate', '--build-local', '--build-only'],
-                      [call['args'] for call in calls if call['command'] == 'isaac-ros'])
+        self.assertIn(['pull', 'ghcr.io/thornbots/isaac-ros:main-arm64-jetpack'],
+                      [call['args'] for call in calls if call['command'] == 'docker'])
+        self.assertNotIn('isaac-ros', [call['command'] for call in calls])
         self.assertTrue((self.state_dir / 'image-done').exists())
+        self.assert_startup_gate_passes()
         self.assertNotIn('jetson_setup', [call['command'] for call in calls])
         self.assertEqual([call['args'] for call in calls if call['command'] == 'systemctl'],
                          [['disable', 'robot-firstboot.service'], ['start', 'thornbots.service']])
+
+    def assert_startup_gate_passes(self):
+        image = (self.ws / '.robot-image').read_text()
+        self.assertEqual(image, 'sha256:' + 'a' * 64 + '\n')
+        self.assertEqual((self.ws / '.robot-overlay-image').read_text(), image)
+        self.assertTrue((self.ws / 'install/local_setup.bash').is_file())
+        startup = Path(__file__).resolve().parents[2] / 'isaac-ros-startup/thornbots-start.sh'
+        if not startup.is_file():  # standalone package checkout
+            return
+        text = startup.read_text()
+        gate = text[text.index('# ── Image:'):text.index('# ── Model:')]
+        result = subprocess.run(
+            ['bash', '-euc', 'docker() { echo "$image"; }\n' + gate],
+            env=dict(os.environ, image=image.strip(), USE_WS_OVERLAY='true',
+                     THORNBOTS_IMAGE='', ISAAC_ROS_WS_HOST=str(self.ws)),
+            text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def second_boot(self, **values):
+        self.marker.touch()
+        self.configure(calls=[], **values)
+        return self.run_script()
+
+    def assert_not_finished(self, result):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('systemctl', [call['command'] for call in self.calls()])
+        self.assertIn('sudo systemctl start robot-firstboot', result.stderr)
+
+    def test_failed_pull_or_overlay_build_says_what_to_run_and_retries(self):
+        pull = ['pull', 'ghcr.io/thornbots/isaac-ros:main-arm64-jetpack']
+        for failure in (['docker', *pull], None):
+            with self.subTest(failure=failure):
+                if failure is None:
+                    (self.ws / '.overlay-fails').touch()
+                result = self.second_boot(fail=failure)
+                self.assert_not_finished(result)
+                self.assertIn('build_robot_overlay.sh', result.stderr)
+                self.assertFalse((self.state_dir / 'image-done').exists())
+                (self.ws / '.overlay-fails').unlink(missing_ok=True)
+        result = self.second_boot(fail=None)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_startup_gate_passes()
+
+    def test_missing_model_keeps_firstboot_enabled_without_rebuilding(self):
+        (self.ws / 'model.onnx').unlink()
+        result = self.second_boot()
+        self.assert_not_finished(result)
+        self.assertIn(str(self.ws / 'model.onnx'), result.stderr)
+        (self.ws / 'model.plan').write_text('fixture')
+        result = self.second_boot()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('overlay_build', [call['command'] for call in self.calls()])
+        self.assertIn(['start', 'thornbots.service'],
+                      [call['args'] for call in self.calls()])
+
+    def test_power_cut_during_overlay_build_does_not_block_the_next_boot(self):
+        (self.state_dir / 'overlay-boot').write_text('first-boot\n')
+        (self.ws / '.robot-overlay.lock').mkdir()
+        # Same boot: another build may be running, so the lock stays.
+        self.assert_not_finished(self.second_boot())
+        self.assertTrue((self.ws / '.robot-overlay.lock').is_dir())
+        self.boot_id.write_text('second-boot\n')
+        result = self.second_boot()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_startup_gate_passes()
 
     def test_manual_setup_without_marker_keeps_reboot_behavior(self):
         for marker in (None, ''):
