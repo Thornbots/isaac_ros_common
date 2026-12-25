@@ -4,8 +4,10 @@
 #   sudo ~/workspaces/isaac_ros-dev/src/isaac_ros_common/scripts/robot_setup.sh
 # Passwordless sudo and timezone, jetson_setup.sh (host setup), jetson_trim.sh
 # (headless), isaac-ros-startup's boot service, tailscale login, then
-# MAXN_SUPER and one reboot. Safe to re-run. After it: log in again,
-# `isaac-ros activate --build-local` once, and the service starts at boot.
+# MAXN_SUPER and one reboot. Safe to re-run. After it: log in again, run
+# pull_robot_image.sh and then build_robot_overlay.sh (in this directory), copy
+# the model into the workspace (ONNX_REL_PATH in /etc/thornbots/launch.env),
+# and `sudo systemctl start thornbots`.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive   # robot-firstboot runs this with no terminal
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }

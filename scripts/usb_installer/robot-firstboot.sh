@@ -1,9 +1,10 @@
 #!/bin/bash
 # robot-firstboot.sh: robot-firstboot.service, until setup is done. Stage 1
 # (first boot): tailscale, clone the workspace, robot_setup.sh (reboots).
-# Stage 2 (next boot): build the image once, start thornbots.service, and
-# disable this unit. Log: journalctl -u robot-firstboot; state in
-# /var/lib/robot-firstboot. Re-runs a failed stage on the next boot.
+# Stage 2 (next boot): pull the registry image, build the overlay, and once a
+# model file is present start thornbots.service and disable this unit. Until
+# then it fails and says what to run. Log: journalctl -u robot-firstboot; state
+# in /var/lib/robot-firstboot. Re-runs a failed stage on the next boot.
 set +x
 set -euo pipefail
 S=/var/lib/robot-firstboot
@@ -68,10 +69,50 @@ if [ ! -e "$S/stage1-done" ]; then
     exit 0
 fi
 
+fail() {
+    printf '%s\n' "ERROR: $1" "${@:2}" "Then run: sudo systemctl start robot-firstboot" >&2
+    exit 1
+}
+# What thornbots-start.sh requires before it starts the overlay.
+overlay_ready() {
+    [ -f "$WS/install/local_setup.bash" ] && [ -s "$WS/.robot-image" ] &&
+        cmp -s "$WS/.robot-image" "$WS/.robot-overlay-image"
+}
+helpers="$WS/src/isaac_ros_common/scripts"
+
 if [ ! -e "$S/image-done" ]; then
-    as_user env ISAAC_ROS_WS="$WS" isaac-ros activate --build-local --build-only
-    docker images --format '{{.Tag}}' nvcr.io/nvidia/isaac/ros | grep -q realsense-thornbots
+    if ! overlay_ready; then
+        boot_id=$(cat /proc/sys/kernel/random/boot_id)
+        # A power cut mid-build leaves a lock and a stopped container that block retries.
+        if [ -e "$S/overlay-boot" ] && [ "$(cat "$S/overlay-boot")" != "$boot_id" ]; then
+            for c in $(docker ps -aq --filter "label=thornbots.artifacts=$WS" \
+                       --filter status=exited --filter status=created); do
+                docker rm -f -v "$c"
+            done
+            [ ! -d "$WS/.robot-overlay.lock" ] || rmdir "$WS/.robot-overlay.lock"
+        fi
+        echo "$boot_id" > "$S/overlay-boot"
+        # The registry publishes one image per workspace branch.
+        branch=$(as_user git -C "$WS/src" rev-parse --abbrev-ref HEAD)
+        tag="${branch//\//-}-arm64-jetpack"
+        if ! { as_user "$helpers/pull_robot_image.sh" "$tag" &&
+               as_user "$helpers/build_robot_overlay.sh"; }; then
+            fail "the robot image and overlay are not ready, so the stack cannot start." \
+                "Fix the error above, then on this robot as $ROBOT_USER run:" \
+                "  $helpers/pull_robot_image.sh $tag" \
+                "  $helpers/build_robot_overlay.sh"
+        fi
+    fi
     touch "$S/image-done"
 fi
+
+launch_env=/etc/thornbots/launch.env
+[ -f "$launch_env" ] || fail "$launch_env is missing. Run:" \
+    "  sudo bash $WS/src/isaac-ros-startup/install.sh --ws $WS"
+# shellcheck source=/dev/null
+read -r engine onnx <<< "$(source "$launch_env"; echo "${ENGINE_REL_PATH:-unset} ${ONNX_REL_PATH:-unset}")"
+[ -s "$WS/$engine" ] || [ -s "$WS/$onnx" ] ||
+    fail "no detection model, so the stack cannot start. First boot does not provide one." \
+        "Copy the ONNX to $WS/$onnx" "(or a built engine to $WS/$engine)."
 systemctl disable robot-firstboot.service
 systemctl start thornbots.service
