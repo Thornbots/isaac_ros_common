@@ -222,6 +222,35 @@ class AgentContainerTest(unittest.TestCase):
                 self.assertEqual('colima stop' in result.stdout.splitlines(), stops,
                                  result.stdout)
 
+    def test_clean_removes_old_stopped_containers_and_keeps_unreadable_running_ones(self):
+        for status, removed in (('exited', True), ('dead', True), ('created', True),
+                                ('running', False), ('paused', False),
+                                ('restarting', False), ('', False)):
+            with self.subTest(status=status):
+                mocks = f'''
+lock() {{ HELD=1; }}
+unlock() {{ HELD=0; }}
+colima_stop_if_idle() {{ :; }}
+remove_task() {{ echo "removed $1"; }}
+docker() {{
+    case "$1 $*" in
+        ps*) echo stale ;;
+        *State.Status*) [ -n "{status}" ] && echo "{status}" ;;
+        *thornbots.created*) echo 1 ;;
+        inspect*) echo old ;;
+        top*) echo "container is not running" >&2; return 1 ;;
+        volume*) return 0 ;;
+        *) return 99 ;;
+    esac
+}}
+cmd_clean -t 1
+'''
+                result = subprocess.run(['/bin/bash', '-c', SOURCE + mocks],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual('removed old' in result.stdout.splitlines(), removed,
+                                 result.stdout + result.stderr)
+
     def test_interruptible_command_preserves_piped_input(self):
         payload = 'first command input\nsecond command input\n'
         result, files = self.exercise('command-stdin', input_text=payload)

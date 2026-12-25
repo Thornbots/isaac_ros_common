@@ -262,7 +262,8 @@ cmd_up() {
     colima_guard
     [ "$allow_dds" -eq 0 ] || [ "$OS" = Darwin ] || die "-T is only supported on Colima"
     [ "$allow_dds" -eq 0 ] || [ "$network" = bridge ] || die "-T cannot be combined with -n"
-    docker inspect "$c" >/dev/null 2>&1 && { unlock; die "$c already exists (task name in use; 'down $task' if it is yours)"; }
+    docker inspect "$c" >/dev/null 2>&1 \
+        && { local state; state="$(state_of "$c")"; unlock; die "$c already exists, ${state:-state unknown} (task name in use; 'down $task' if it is yours)"; }
     # Same checkout under two agents would share build state and edits.
     local other
     other="$(docker ps -aq --filter "label=$LABEL" | while read -r x; do
@@ -414,9 +415,11 @@ cmd_ls() {
     echo "volumes:"; docker volume ls -q --filter "label=$LABEL"
 }
 
-# Removes labelled containers older than HOURS whose only processes are init and
-# sleep (plus a ros2 daemon), and labelled volumes older than that that have
-# no container.
+state_of() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null; }
+
+# Removes labelled containers older than HOURS that are stopped or whose only
+# processes are init and sleep (plus a ros2 daemon), and labelled volumes older
+# than that that have no container.
 cmd_clean() {
     local hours=6 dry=0 opt
     OPTIND=1
@@ -427,10 +430,13 @@ cmd_clean() {
     for c in $(docker ps -aq --filter "label=$LABEL"); do
         task="$(label_of "$c" "$LABEL")"; created="$(label_of "$c" thornbots.created)"
         [ "${created:-0}" -lt "$cutoff" ] || continue
-        # A container whose process list cannot be read is kept, never removed.
-        busy="$(docker top "$c" -eo pid,args 2>/dev/null)" || { say "keep $task: cannot list processes"; continue; }
-        busy="$(printf '%s\n' "$busy" | tail -n +2 | grep -v -e 'sleep infinity' -e 'ros2-daemon' || true)"
-        if [ -n "$busy" ]; then say "keep $task: processes running"; continue; fi
+        case "$(state_of "$c")" in
+            exited|dead|created) ;; # no processes to protect, and `top` always fails
+            *)  # A container whose process list cannot be read is kept, never removed.
+                busy="$(docker top "$c" -eo pid,args 2>/dev/null)" || { say "keep $task: cannot list processes"; continue; }
+                busy="$(printf '%s\n' "$busy" | tail -n +2 | grep -v -e 'sleep infinity' -e 'ros2-daemon' || true)"
+                if [ -n "$busy" ]; then say "keep $task: processes running"; continue; fi ;;
+        esac
         if [ "$dry" -eq 1 ]; then say "would remove $(cname "$task")"; else remove_task "$task"; say "removed $(cname "$task")"; fi
     done
     for v in $(docker volume ls -q --filter "label=$LABEL"); do
