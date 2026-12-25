@@ -55,11 +55,16 @@ if [ ! -e "$S/stage1-done" ]; then
         fi
     fi
     command -v git >/dev/null || apt-get install -y -q git
+    # src appears only once clone, submodules and branches all succeeded, so an
+    # interrupted attempt starts over and a finished one is never touched again.
     if [ ! -d "$WS/src/.git" ]; then
         as_user mkdir -p "$WS"
-        as_user git clone -q --recurse-submodules "$WS_REPO" "$WS/src"
-        as_user git -C "$WS/src" submodule foreach -q \
+        as_user rm -rf "$WS/src.partial"
+        as_user git clone -q --recurse-submodules "$WS_REPO" "$WS/src.partial"
+        as_user git -C "$WS/src.partial" submodule foreach -q \
             'git checkout -q $(git config -f $toplevel/.gitmodules submodule.$name.branch)'
+        [ ! -e "$WS/src" ] || as_user rmdir "$WS/src"
+        as_user mv "$WS/src.partial" "$WS/src"
     fi
     as_user "$WS/src/isaac_ros_common/scripts/setup_workspace.sh"
     # Setup records completion before its final power-mode change can reboot.
