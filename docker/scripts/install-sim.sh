@@ -16,22 +16,27 @@ ROS_SETUP="${ROS_SETUP:-/opt/ros/jazzy/setup.bash}"
 source "${ROS_SETUP}"
 
 # Deps come from the manifests, same as Dockerfile.thornbots' rosdep layer.
-# --ignore-src covers our own packages, and realsense2_camera is skipped
-# because the CLI's Dockerfile.realsense builds it from source.
+# --ignore-src covers our own packages, and the realsense keys are skipped
+# because the CLI's Dockerfile.realsense builds them from source.
 # isaac_ros_common is left out: its upstream packages are unbuilt, and 4.6's
 # isaac_ros_test pulls ~3 GB of CUDA torch through python3-torch-pip-shim.
 # Without Isaac ROS (Dockerfile.mac) the YOLO bridge's isaac_ros_* keys can't
 # resolve either, so it is left out there too.
 apt-get update
 SKIP_DIRS=(isaac_ros_common)
-[ -d /opt/ros/jazzy/share/isaac_ros_nitros_image_type ] \
-    || SKIP_DIRS+=(realsense-yolov8-nitros-bridge)
+SKIP_KEYS="realsense2_camera realsense2_camera_msgs"
+if [ -d /opt/ros/jazzy/share/isaac_ros_nitros_image_type ]; then
+    # Only this image has a custom librealsense that apt's must not join.
+    SKIP_KEYS+=" librealsense2"
+else
+    SKIP_DIRS+=(realsense-yolov8-nitros-bridge)
+fi
 PKG_DIRS=()
 for d in "${WS}"/src/*/; do
     [[ " ${SKIP_DIRS[*]} " == *" $(basename "$d") "* ]] || PKG_DIRS+=("$d")
 done
 rosdep install -y --from-paths "${PKG_DIRS[@]}" --ignore-src --rosdistro jazzy \
-    --skip-keys "realsense2_camera realsense2_camera_msgs"
+    --skip-keys "${SKIP_KEYS}"
 rm -rf /var/lib/apt/lists/*
 
 # Build as the workspace owner, not root: build/ and install/ are bind-mounted
