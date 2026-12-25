@@ -291,16 +291,22 @@ class CredentialTracingTest(unittest.TestCase):
                     self.assertNotIn(secret, result.stdout + result.stderr)
 
 
+FAKE_HASH = '$6$testsalt$' + 'a' * 86
+
+
 class InstallerPackagingTest(unittest.TestCase):
-    def test_builder_includes_boot_handoff(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            iso = root / 'source.iso'
-            iso.touch()
-            key = root / 'pubkey'
-            key.write_text('ssh-ed25519 test-public-key\n')
-            xorriso = root / 'xorriso'
-            xorriso.write_text(r'''#!/bin/bash
+    def build(self, root, *, openssl=f'printf "%s\\n" \'{FAKE_HASH}\'', key='ssh-ed25519 test-public-key\n'):
+        stub = root / 'bin/openssl'
+        stub.parent.mkdir()
+        stub.write_text(f'#!/bin/bash\n{openssl}\n')
+        stub.chmod(0o755)
+        iso = root / 'source.iso'
+        iso.touch()
+        pubkey = root / 'pubkey'
+        if key is not None:
+            pubkey.write_text(key)
+        xorriso = root / 'xorriso'
+        xorriso.write_text(r'''#!/bin/bash
 set -eu
 if [ "$1" = -osirrox ]; then
     cat > "${@: -1}" <<'GRUB'
@@ -316,19 +322,58 @@ else
     test -f "$2/finish-boot-order.sh"
     test -f "$2/nvme_boot_entry.py"
     grep -q 'finish-boot-order.sh' "$2/oem-iso-cfg.sh"
+    cp "$2/robot.env" "$(dirname "$0")/robot.env"
     echo 'xorriso : UPDATE : verified OEM boot hook'
 fi
 ''')
-            xorriso.chmod(0o755)
-            builder = (Path(__file__).resolve().parents[1] /
-                       'scripts/usb_installer/make_installer_usb.sh')
-            env = dict(os.environ, HOME=str(root), ROBOT_PASSWORD='test-only',
-                       TS_AUTHKEY='test-only', SSH_PUBKEY=str(key), XORRISO=str(xorriso))
-            result = subprocess.run(['bash', str(builder), '--robot', 'test',
-                                     '--iso', str(iso), '--out', str(root / 'out.iso')],
-                                    env=env, text=True, capture_output=True, check=False)
+        xorriso.chmod(0o755)
+        builder = (Path(__file__).resolve().parents[1] /
+                   'scripts/usb_installer/make_installer_usb.sh')
+        env = dict(os.environ, HOME=str(root), ROBOT_PASSWORD='test-only',
+                   TS_AUTHKEY='test-only', SSH_PUBKEY=str(pubkey), XORRISO=str(xorriso),
+                   PATH=f'{stub.parent}{os.pathsep}{os.environ["PATH"]}')
+        return subprocess.run(['bash', str(builder), '--robot', 'test',
+                               '--iso', str(iso), '--out', str(root / 'out.iso')],
+                              env=env, text=True, capture_output=True, check=False)
+
+    def test_builder_refuses_to_write_without_a_hash_or_key(self):
+        cases = {
+            'libressl usage error': {'openssl': 'echo "usage: passwd" >&2; exit 1'},
+            'empty output': {'openssl': ':'},
+            'other scheme': {'openssl': 'echo \'$1$salt$abc\''},
+            'plain password': {'openssl': 'echo test-only'},
+            'failure after a hash': {'openssl': f'echo \'{FAKE_HASH}\'; exit 1'},
+            'missing key': {'key': None},
+            'empty key': {'key': ''},
+        }
+        for name, options in cases.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                result = self.build(root, **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((root / 'out.iso').exists())
+                self.assertFalse((root / 'robot.env').exists())
+
+    def test_install_hook_rejects_unusable_credentials_before_creating_the_user(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  'scripts/usb_installer/oem-iso-cfg.sh').read_text()
+        guard = source[source.index('# This user gets'):source.index('id nvidia')]
+        for password, key, ok in ((FAKE_HASH, 'key', True), ('', 'key', False),
+                                  ('$6$', 'key', False), ('plain', 'key', False),
+                                  (FAKE_HASH, '', False)):
+            with self.subTest(password=password[:3], key=key):
+                result = subprocess.run(
+                    ['bash', '-euc', guard], text=True, capture_output=True, check=False,
+                    env=dict(os.environ, PASSWORD_HASH=password, SSH_PUBKEY=key))
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+    def test_builder_includes_boot_handoff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            result = self.build(root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('verified OEM boot hook', result.stdout)
+            self.assertIn('testsalt', (root / 'robot.env').read_text())
 
     @unittest.skipUnless(shutil.which('visudo'), 'visudo is not installed')
     def test_oem_sudoers_rule_is_valid_and_passwordless(self):

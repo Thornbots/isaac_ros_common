@@ -9,6 +9,10 @@ D=/cdrom/oemdata
 # shellcheck source=/dev/null
 source "$D/robot.env"
 
+# This user gets passwordless sudo: never create it with an empty or plain password.
+[[ "${PASSWORD_HASH:-}" == '$6$'?* ]] || { echo "robot.env has no SHA-512 password hash; rebuild the stick" >&2; exit 1; }
+[ -n "${SSH_PUBKEY:-}" ] || { echo "robot.env has no SSH public key; rebuild the stick" >&2; exit 1; }
+
 id nvidia >/dev/null 2>&1 && userdel -r nvidia 2>/dev/null || true
 groups=$(for g in sudo adm dialout video plugdev i2c gpio render audio; do
     getent group "$g" >/dev/null && printf '%s,' "$g"; done)
