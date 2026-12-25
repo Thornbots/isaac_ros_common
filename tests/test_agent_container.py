@@ -208,6 +208,18 @@ class AgentContainerTest(unittest.TestCase):
         self.assertIn('owned-id', files)
         self.assertNotIn('rm -f', files['calls'])
 
+    def test_colima_stops_only_when_docker_reports_no_containers(self):
+        cases = (('echo other-agent', False), ('return 1', False), ('return 0', True))
+        for docker_ps, stops in cases:
+            with self.subTest(docker_ps=docker_ps):
+                mocks = (f'\nOS=Darwin\ndocker() {{ {docker_ps}; }}\n'
+                         'colima() { echo "colima $1"; }\ncolima_stop_if_idle 2>&1\n')
+                result = subprocess.run(['/bin/bash', '-c', SOURCE + mocks],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual('colima stop' in result.stdout.splitlines(), stops,
+                                 result.stdout)
+
     def test_interruptible_command_preserves_piped_input(self):
         payload = 'first command input\nsecond command input\n'
         result, files = self.exercise('command-stdin', input_text=payload)

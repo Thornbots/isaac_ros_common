@@ -125,10 +125,14 @@ GUARD
 }
 
 # Caller holds the lock, so a concurrent `up` cannot land between check and stop.
+# A failed `docker ps` says nothing about other agents' containers: keep the VM.
 colima_stop_if_idle() {
     [ "$OS" = Darwin ] || return 0
     colima status >/dev/null 2>&1 || return 0
-    if [ -n "$(docker ps -q 2>/dev/null)" ]; then
+    local running
+    if ! running="$(docker ps -q)"; then
+        say "colima left running: cannot list containers"
+    elif [ -n "$running" ]; then
         say "colima left running: other containers are up"
     else
         say "no containers running: stopping colima"; colima stop >&2
