@@ -1,7 +1,9 @@
 """Exercise real lifecycle functions with inert Docker, lock and VM boundaries."""
 import os
 from pathlib import Path
+import select
 import shlex
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -220,12 +222,106 @@ class AgentContainerTest(unittest.TestCase):
                 self.assertEqual('colima stop' in result.stdout.splitlines(), stops,
                                  result.stdout)
 
+    def test_clean_removes_old_stopped_containers_and_keeps_unreadable_running_ones(self):
+        for status, removed in (('exited', True), ('dead', True), ('created', True),
+                                ('running', False), ('paused', False),
+                                ('restarting', False), ('', False)):
+            with self.subTest(status=status):
+                mocks = f'''
+lock() {{ HELD=1; }}
+unlock() {{ HELD=0; }}
+colima_stop_if_idle() {{ :; }}
+remove_task() {{ echo "removed $1"; }}
+docker() {{
+    case "$1 $*" in
+        ps*) echo stale ;;
+        *State.Status*) [ -n "{status}" ] && echo "{status}" ;;
+        *thornbots.created*) echo 1 ;;
+        inspect*) echo old ;;
+        top*) echo "container is not running" >&2; return 1 ;;
+        volume*) return 0 ;;
+        *) return 99 ;;
+    esac
+}}
+cmd_clean -t 1
+'''
+                result = subprocess.run(['/bin/bash', '-c', SOURCE + mocks],
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual('removed old' in result.stdout.splitlines(), removed,
+                                 result.stdout + result.stderr)
+
     def test_interruptible_command_preserves_piped_input(self):
         payload = 'first command input\nsecond command input\n'
         result, files = self.exercise('command-stdin', input_text=payload)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(files['stdin'], payload)
         self.assertIn('rm -f -v owned-id\n', files['calls'])
+
+
+class LockTest(unittest.TestCase):
+    """The real lock functions against a private lock file."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        self.lock = self.state / 'lock'
+
+    def shell(self, body):
+        process = subprocess.Popen(
+            ['/bin/bash', '-c', f'{SOURCE}\nLOCK={shlex.quote(str(self.lock))}\n{body}'],
+            env=dict(os.environ, STATE=str(self.state)), stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            start_new_session=True)
+        self.addCleanup(self.stop, process)
+        return process
+
+    def stop(self, process):
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):  # already gone (macOS: EPERM)
+            pass
+        process.communicate()
+
+    def holder(self):
+        process = self.shell('lock; echo held; read -r _; unlock; echo released; read -r _')
+        self.assertEqual('held\n', self.readline(process))
+        return process
+
+    def readline(self, process, timeout=10):
+        ready, _, _ = select.select([process.stdout], [], [], timeout)
+        return process.stdout.readline() if ready else None
+
+    def test_one_holder_at_a_time_after_a_dead_owner(self):
+        first = self.holder()
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait()
+        second = self.holder()
+        third = self.shell('lock; echo held')
+        self.assertIsNone(self.readline(third, 2))
+        second.stdin.write('\n')
+        second.stdin.flush()
+        self.assertEqual('held\n', self.readline(third))
+
+    def test_a_lock_file_nobody_holds_does_not_block(self):
+        self.lock.write_text('')
+        self.holder()
+
+    def test_unlock_without_the_lock_leaves_the_owner_holding_it(self):
+        self.holder()
+        self.shell('unlock').wait(timeout=10)
+        self.assertIsNone(self.readline(self.shell('lock; echo held'), 2))
+
+    def test_daemons_left_by_colima_do_not_keep_the_lock(self):
+        colima = self.state / 'colima'
+        colima.write_text('#!/bin/sh\nsleep 60 >/dev/null 2>&1 &\n[ "$1" != status ]\n')
+        colima.chmod(0o755)
+        owner = self.shell('lock; PATH="$STATE:$PATH"; OS=Darwin\n'
+                           'colima_up; colima_guard; unlock_status=$?; echo done')
+        self.assertEqual('done\n', self.readline(owner))
+        owner.wait(timeout=10)
+        self.assertEqual('held\n', self.readline(self.shell('lock; echo held')))
 
 
 if __name__ == '__main__':
