@@ -327,9 +327,7 @@ Then:
 
 ```sh
 docker exec -it isaac_ros_jazzy_container bash
-colcon build --symlink-install --base-paths src/sim src/thornbots_pkg \
-    src/sentry_localization src/rf2o_laser_odometry src/ros2_dji_serial_bridge \
-    src/sllidar_ros2 src/Realsense_ROI_Depth_Rectifier
+colcon build --symlink-install --packages-up-to sim
 source install/setup.bash
 ros2 launch sim localization_tests.launch.py
 ```
@@ -349,9 +347,10 @@ tmux attach -t keepalive                    # windows docker, foxglove, watch
 `watch` restarts the container if it stopped and colima if the VM stops
 answering ssh.
 
-`--base-paths` leaves out `realsense-yolov8-nitros-bridge` (it needs Isaac
-ROS) and `isaac_ros_common`'s upstream packages. `Dockerfile.mac.dockerignore`
-keeps the YOLO bridge's manifest out of rosdep for the same reason.
+`--packages-up-to sim` builds `sim` and the packages its manifests depend on.
+That leaves out `realsense-yolov8-nitros-bridge` (it needs Isaac ROS) and
+`isaac_ros_common`'s upstream packages. `Dockerfile.mac.dockerignore` keeps
+the YOLO bridge's manifest out of rosdep for the same reason.
 
 # Windows (WSL2)
 
