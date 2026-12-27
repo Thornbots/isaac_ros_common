@@ -63,8 +63,17 @@ K=/usr/share/keyrings/nvidia-isaac-ros.gpg
 echo "deb [signed-by=$K] https://isaac.download.nvidia.com/isaac-ros/release-4 noble-jetpack main" \
     > /etc/apt/sources.list.d/nvidia-isaac-ros.list
 apt-get update -q
-apt-get install -y -q isaac-ros-cli
+# confold: the file emptied below is a conffile; an upgrade must not stop to ask.
+apt-get install -y -q -o Dpkg::Options::=--force-confold isaac-ros-cli
 isaac-ros init docker
+
+# The stock file mounts ~/.ssh, ~/.aws, ~/.cache, ~/.config, ~/.gitconfig and
+# ~/.bash_history into `isaac-ros activate` containers. The robot stack uses none
+# of them. ~/.isaac_ros_dev-dockerargs still adds args; undo: docker/README.md.
+log "isaac-ros activate: no host credential mounts"
+A=/etc/isaac-ros-cli/.isaac_ros_dev-dockerargs
+if [ -s "$A" ]; then mv "$A" "$A.stock"; fi
+install -m 644 /dev/null "$A"
 
 log "groups: docker, dialout (ttyTHS1 serial bridge)"
 usermod -aG docker,dialout "$U"
