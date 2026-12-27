@@ -3,3 +3,6 @@
 !*/package.xml
 realsense-yolov8-nitros-bridge/package.xml
 !isaac_ros_common/docker/fastdds_cable.xml
+!isaac_ros_common/docker/fastdds_shell.xml
+!isaac_ros_common/docker/fastdds_shell_udp.xml
+!isaac_ros_common/docker/dds_env.sh

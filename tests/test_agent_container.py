@@ -152,13 +152,6 @@ class AgentContainerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('-T is only supported on Colima', result.stderr)
 
-    def test_dexec_applies_the_remote_dds_switch_to_agent_containers_only(self):
-        source = (SCRIPT.parent / 'dexec.sh').read_text()
-        self.assertIn('${THORNBOTS_REMOTE_DDS:-false}', source)
-        self.assertIn('unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST', source)
-        gate = '[ -z \\"\\${THORNBOTS_ROS_DOMAIN_ID:-}\\" ] || case'
-        self.assertIn(gate, source)
-
     def test_build_only_ci_can_disable_gpu_without_changing_robot_default(self):
         for gpu in ['all', 'none']:
             result, files = self.exercise('normal', gpu=gpu)

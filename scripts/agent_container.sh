@@ -17,8 +17,8 @@
 #   - bridge network, private IPC, no published ports, not privileged: the
 #     user's host-network container and other agents cannot see its sockets.
 #   - DDS stays on the machine. The container env has THORNBOTS_REMOTE_DDS=false
-#     and THORNBOTS_FOXGLOVE=false; dexec.sh then gives shells
-#     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST and no peers profile, and launches
+#     and THORNBOTS_FOXGLOVE=false; dexec.sh then gives shells a loopback-only
+#     Fast DDS profile (docker/dds_env.sh), and launches
 #     start no Foxglove bridge. -T turns remote DDS on (cable profile with the
 #     robots' Tailscale peers) and -F Foxglove, for tasks that test them.
 #   - On Colima that is also enforced in the VM: forwarded bridge traffic to
