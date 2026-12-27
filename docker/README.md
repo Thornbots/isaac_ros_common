@@ -328,6 +328,64 @@ overrides it. The two local profiles exist because (measured 2026-12-27):
 scripts/dexec.sh -r -- bash src/isaac_ros_common/tests/check_shell_discovery.sh
 ```
 
+### Remote DDS payload limit
+
+With the optional Tailscale DDS profile, keep application payloads at or below
+**8,000 bytes per message**. The cross-site Jazzy test exercised 8,000-byte
+payloads at 5 Hz per stream, alongside 32-byte payloads at 20 Hz per stream.
+Across 30 trials, 60,297 of 60,300 messages arrived with their stamps intact;
+the three losses were all best-effort. This is a supported operating limit,
+not an enforced cap or a latency guarantee. Keep bulk topics local and send
+small summaries over DDS; use a separate bulk transfer when every byte matters.
+Switching a large topic to best-effort avoids reliable repairs but doesn't
+make its delivery dependable.
+
+#### Why larger messages aren't supported
+
+The default UDP transport can put a 60 kB sample in one datagram. At a
+1,280-byte IPv4 MTU, that takes about 48 IP fragments. If one is lost, IP
+can't hand the datagram to DDS, so reliable repair must send it again. A
+300 kB sample is already split by DDS, but its full-sized RTPS fragments
+can still be fragmented by IP. Reducing `maxMessageSize` to 1,200 bytes
+avoids that second layer, but can leave hundreds of UDP datagrams per
+sample and doesn't pace them. The cross-site trial still tripped its
+packet-rate cutoff at 1,200 bytes. An interface whitelist was also not
+reliable. Multiple advertised routes can add traffic but aren't needed to
+reproduce delayed or missing samples.
+
+On the Mac mini, two isolated Jazzy containers (Fast DDS 2.14.6) shared only a
+1,280-byte MTU veth pair. Both sent 60,000-byte reliable payloads at 1 Hz
+and 300,000-byte payloads at 0.5 Hz for six seconds. The
+[`dds_link_probe.py`](../../scripts/dds_link_probe.py) checked sequence,
+stamp and body. Counts below combine both directions at the 13-to-15-second
+probe deadline. The impaired cases used `netem delay 30ms loss 2%` in each
+direction, with a 1 Gbit/s rate unless noted.
+
+| Link and transport | 60 kB received | 300 kB received | Largest delivered latency |
+| --- | ---: | ---: | ---: |
+| Clean, default UDP | 12/12 | 6/6 | 1.5 ms |
+| 30 ms delay, 2% packet loss, default UDP | 12/12 | 4/6 | 5.12 s |
+| Same impairment, 1,200-byte UDP messages | 11/12 | 6/6 | 1.13 s |
+| Same impairment, default UDP best-effort | 5/12 | 0/6 | 38.6 ms |
+| Same loss and delay, default UDP at 2 Mbit/s | 0/12 | 0/6 | — |
+
+Linux counted 4,814 outgoing IP fragments in the lossy default UDP trial,
+but none with 1,200-byte UDP messages. The smaller datagrams still produced
+906 UDP receive-buffer errors across both containers in that run.
+In separate runs without a rate setting, 1,200-byte UDP alone delivered
+18/18 with a 3.12 s maximum; doubling the effective receive buffer
+(213 kB to 426 kB) delivered 18/18 with a 292 ms maximum. Asynchronous
+1,200-byte UDP with a FIFO flow controller (6,000 bytes per 20 ms) also
+delivered 18/18 but took up to 3.98 s. Those runs had no receive-buffer
+errors, so the latency differences don't establish a fix. An 8 kB
+reliable control also missed the deadline on the deliberately impaired
+link; the supported limit does not guarantee delivery under sustained loss.
+
+The isolated tests reproduced the loss and delay, not the full cross-site
+peak packet rate. No new Mini-to-archlinux DDS run was done: the Mini's
+Colima guest had no tailnet-reachable UDP locator. No profile, discovery,
+or shared-memory defaults changed.
+
 ## `sim` is deliberately not in the image
 
 Real hardware never launches gz-sim, so `sim` and its dependencies stay out.
