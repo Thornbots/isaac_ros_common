@@ -24,7 +24,14 @@ ownership. Failed `up` also cleans resources created before the failure.
 Successful `up` leaves them for explicit `down`; `run` cleans them on exit.
 Existing task containers and build/install/log volumes are refused without
 reuse or removal. Use explicit `down` or stale-resource `clean` only for
-resources you own. Host operation commands live in the
+resources you own. On Linux it checks the image for the robot entrypoint. The robot image runs
+through it as `admin`; any other image, such as the public amd64
+[`ros-ci` image](../docs/CI.md#warm-portable-ros-ci), runs as root. That image
+holds Gazebo and sim's dependencies, so an x86_64 host can build and test sim
+without a robot image. Set `ISAAC_AGENT_GPU=none` when Docker has no NVIDIA runtime. Files a
+root container writes to `-p`, `-e` or source mounts belong to root until you
+`chown` them from the container.
+Host operation commands live in the
 [Docker skill](../.claude/skills/isaac-ros-docker/SKILL.md#your-own-container).
 
 ### Safe launch stopping

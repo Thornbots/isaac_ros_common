@@ -61,6 +61,9 @@ docker() {
                 *) return 99 ;;
             esac ;;
         run)
+            if [ "$2" = --rm ]; then
+                case "$MODE" in plain-image) return 1 ;; probe-fail) return 125 ;; *) return 0 ;; esac
+            fi
             token=""
             for arg in "$@"; do case "$arg" in thornbots.invocation=*) token="${arg#*=}" ;; esac; done
             echo owned-id > "$STATE/name"
@@ -120,6 +123,24 @@ class AgentContainerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('exec -i -u root --workdir', files['calls'])
         self.assertIn('env -i HOME=/root', files['calls'])
+
+    def test_linux_image_without_robot_entrypoint_runs_as_root(self):
+        for mode, user, home in (('normal', 'admin', '/home/admin'), ('plain-image', 'root', '/root')):
+            with self.subTest(mode=mode):
+                result, files = self.exercise(mode, persistent=True, gpu='none')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                created = next(c for c in files['calls'].splitlines() if c.startswith('run --pull never'))
+                self.assertEqual('--entrypoint' in created, user == 'admin')
+                self.assertEqual('HOST_USER_UID' in created, user == 'admin')
+                self.assertIn(f'chown {user}:{user} ', files['calls'])
+                self.assertIn(f'exec -i -u {user} --workdir', files['calls'])
+                self.assertIn(f'env -i HOME={home} ', files['calls'])
+
+    def test_unreadable_image_fails_and_removes_owned_volumes(self):
+        result, files = self.exercise('probe-fail', command='up')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('cannot inspect image', result.stderr)
+        self.assertFalse(any(n.startswith('isaac-agent-') for n in files), files)
 
     def test_dds_and_foxglove_default_off_and_flags_turn_them_on(self):
         result, files = self.exercise('normal')
