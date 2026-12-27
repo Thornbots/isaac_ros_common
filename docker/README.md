@@ -188,7 +188,9 @@ same Dockerfiles and apt config byte for byte. Every layer builds locally
 most of it `realsense`, then BuildKit's cache makes reruns quick. It
 then pushes to a `registry:2` on the Mac (`thornbots-registry`, port 5055;
 AirPlay holds 5000), and each robot pulls it through `ssh -R` and retags
-it. Only layers the robot lacks cross the link. On the robot, a plain
+it. Only layers the robot lacks cross the link. A registry the script
+started is stopped when it exits, keeping its volume for the next run; one
+already running stays up. On the robot, a plain
 `isaac-ros activate` (no `--build-local`) then starts it.
 
 Keep the Mac's checkout at the commit the robots run: the tag hashes only

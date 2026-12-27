@@ -91,7 +91,10 @@ echo "built $TAG ($(docker image inspect -f '{{len .RootFS.Layers}}' "$TAG") lay
 [ $# -gt 0 ] || exit 0
 # A registry on this host, pulled through an ssh -R tunnel: only layers the
 # robot lacks cross, and docker trusts plain-http registries on localhost. 5055,
-# as macOS AirPlay holds 5000.
+# as macOS AirPlay holds 5000. A registry this run started is stopped on exit,
+# keeping its cache: left running, it keeps the Mac's colima VM from stopping.
+running=$(docker ps -q -f 'name=^thornbots-registry$')
+[ -n "$running" ] || trap 'docker stop thornbots-registry >/dev/null 2>&1 || true' EXIT
 docker start thornbots-registry >/dev/null 2>&1 ||
     docker run -d --name thornbots-registry --restart unless-stopped \
         -p 127.0.0.1:5055:5000 -v thornbots-registry:/var/lib/registry registry:2
