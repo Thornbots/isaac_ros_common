@@ -31,7 +31,8 @@
 #     agent), optional EVIDENCE at /evidence, and per-task build/install/log
 #     volumes. Nothing else from the host.
 #   - -c/-m (or ISAAC_AGENT_CPUS/ISAAC_AGENT_MEM) cap CPU and memory.
-# ISAAC_AGENT_GPU=none skips NVIDIA runtime injection for build-only CI hosts.
+# ISAAC_AGENT_GPU=none skips NVIDIA runtime injection for hosts without it.
+# On Linux, an image without the robot entrypoint (the ros-ci image) runs as root.
 # -p persists build/install/log in ARTIFACT_ROOT at canonical workspace paths;
 # -n disables networking, -z executes without shell/ROS setup, --pull never.
 # -r mounts source read-only, including a shared robot checkout for checks.
@@ -61,6 +62,7 @@ fi
 HELD=0
 RUN_MODE=0
 CLEAN_EXEC=0
+AGENT_USER=root
 RETAIN_OWNED=0
 INVOCATION=""
 OWN_CONTAINER=""
@@ -173,6 +175,16 @@ pick_image() {
         | grep 'thornbots.*amd64' | sort -r | head -1 | cut -d'|' -f2)"
     [ -n "$img" ] || die "no thornbots image found; pass -i IMAGE"
     echo "$img"
+}
+
+# The robot image creates `admin` in its entrypoint; other Linux images, such as
+# ghcr.io/thornbots/isaac-ros:ros-ci-*, have neither and run as root like the Mac's.
+ROBOT_ENTRYPOINT=/usr/local/bin/scripts/workspace-entrypoint.sh
+has_robot_entrypoint() { # image
+    local rc=0
+    docker run --rm --pull never --network none --entrypoint /usr/bin/test "$1" -x "$ROBOT_ENTRYPOINT" || rc=$?
+    [ "$rc" -le 1 ] || die "cannot inspect image $1 (exit $rc)"
+    return "$rc"
 }
 
 remove_task() { # task; removes container + volumes, only if labelled for this task
@@ -336,9 +348,11 @@ cmd_up() {
     [ -z "$cpus" ] || args+=(--cpus "$cpus")
     [ -z "$mem" ] || args+=(--memory "$mem")
     if [ "$OS" != Darwin ]; then
-        args+=(-e HOST_USER_UID="$(id -u)" -e HOST_USER_GID="$(id -g)"
-            -v /etc/localtime:/etc/localtime:ro
-            --entrypoint /usr/local/bin/scripts/workspace-entrypoint.sh)
+        args+=(-v /etc/localtime:/etc/localtime:ro)
+        if has_robot_entrypoint "$image"; then
+            AGENT_USER=admin
+            args+=(-e HOST_USER_UID="$(id -u)" -e HOST_USER_GID="$(id -g)" --entrypoint "$ROBOT_ENTRYPOINT")
+        fi
         if [ "${ISAAC_AGENT_GPU:-all}" != none ]; then
             args+=(-e NVIDIA_VISIBLE_DEVICES=all -e NVIDIA_DRIVER_CAPABILITIES=all --gpus all)
         fi
@@ -352,8 +366,7 @@ cmd_up() {
     [ -n "$created_id" ] || die "empty created container ID"
     OWN_CONTAINER="$created_id"
 
-    local user=root i
-    [ "$OS" = Darwin ] || user=admin
+    local user="$AGENT_USER" i
     for i in $(seq 1 60); do
         docker exec "$OWN_CONTAINER" id -u "$user" >/dev/null 2>&1 && break
         [ "$i" -lt 60 ] || { die "$c never became ready"; }
@@ -390,10 +403,10 @@ cmd_run() {
     cmd_up "$task" ${opts[@]+"${opts[@]}"} || exit 1
     # Bash defers traps during a foreground external command; wait is interruptible.
     if [ "$CLEAN_EXEC" -eq 1 ]; then
-        local exec_user=admin exec_home=/home/admin exec_domain exec_partition
+        local exec_user="$AGENT_USER" exec_home=/root exec_domain exec_partition
+        [ "$exec_user" = root ] || exec_home="/home/$exec_user"
         exec_domain="$(label_of "$OWN_CONTAINER" thornbots.domain)"
         exec_partition="$(label_of "$OWN_CONTAINER" thornbots.partition)"
-        if [ "$OS" = Darwin ]; then exec_user=root; exec_home=/root; fi
         docker exec -i -u "$exec_user" --workdir /workspaces/isaac_ros-dev "$OWN_CONTAINER" \
             env -i HOME="$exec_home" PATH=/usr/local/bin:/usr/bin:/bin \
             ROS_DOMAIN_ID="$exec_domain" GZ_PARTITION="$exec_partition" \
