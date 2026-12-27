@@ -127,6 +127,35 @@ leave their artifacts for diagnosis but never mark them ready. The additional
 a startup readiness marker. Concurrent builds are refused by
 `.robot-overlay.lock`; remove a stale lock only after confirming no build runs.
 
+### Host mounts on a robot
+
+The boot service lists its mounts in `thornbots-start.sh`, none from the home
+directory except the workspace and logs. `isaac-ros activate` also reads
+`/etc/isaac-ros-cli/.isaac_ros_dev-dockerargs`, whose stock version mounts
+`~/.ssh`, `~/.aws`, `~/.cache`, `~/.config`, `~/.gitconfig` and
+`~/.bash_history`. `jetson_setup.sh` empties it on robots and keeps the
+original as `.isaac_ros_dev-dockerargs.stock`. Only Jetsons set up with that
+script change, `ts-nano-dev` included; other developer machines do not. Git
+over SSH and host caches then stop working inside a Jetson's CLI container, so
+run Git on the host. On a robot set up earlier, or to undo it:
+
+```sh
+cd /etc/isaac-ros-cli
+# Empty it (then exit and re-activate any running CLI container):
+[ ! -s .isaac_ros_dev-dockerargs ] ||
+    sudo mv .isaac_ros_dev-dockerargs .isaac_ros_dev-dockerargs.stock
+sudo install -m 644 /dev/null .isaac_ros_dev-dockerargs
+# Undo, until jetson_setup.sh runs again:
+sudo mv .isaac_ros_dev-dockerargs.stock .isaac_ros_dev-dockerargs
+```
+
+To mount one path for one user, put its `-v` line in
+`~/.isaac_ros_dev-dockerargs`; the CLI adds that file's arguments to these.
+The CLI always mounts `~/.Xauthority`, shell startup files, `/tmp` and, when
+`SSH_AUTH_SOCK` is set, the SSH agent socket. To withhold a forwarded agent,
+run `env -u SSH_AUTH_SOCK isaac-ros activate`. These containers are
+`--privileged`, so a short mount list limits accidents, not a hostile process.
+
 ### Emergency local image build and shipping
 
 Local image builds and shipping are emergency fallbacks when a compatible
