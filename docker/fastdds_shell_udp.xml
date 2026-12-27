@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  fastdds_shell.xml without shared memory, for a shell whose user is not the
+  stack's (dds_env.sh). Fast DDS creates its /dev/shm files 0644, so another
+  user cannot write to them: discovery and topic names arrive over UDP, but
+  node names and data, sent over shared memory, never do. Keep the UDP
+  transport and peers identical to fastdds_shell.xml.
+-->
+<dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <profiles>
+    <transport_descriptors>
+      <transport_descriptor>
+        <transport_id>shell_udp</transport_id>
+        <type>UDPv4</type>
+        <maxInitialPeersRange>128</maxInitialPeersRange>
+        <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
+      </transport_descriptor>
+    </transport_descriptors>
+    <participant profile_name="shell_participant" is_default_profile="true">
+      <rtps>
+        <useBuiltinTransports>false</useBuiltinTransports>
+        <userTransports>
+          <transport_id>shell_udp</transport_id>
+        </userTransports>
+        <builtin>
+          <initialPeersList>
+            <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+          </initialPeersList>
+        </builtin>
+      </rtps>
+    </participant>
+  </profiles>
+</dds>

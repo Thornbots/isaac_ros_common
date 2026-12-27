@@ -296,9 +296,37 @@ shipped no `libdiagnostic_updater.so`. Jazzy ships 4.2.x, so the pin is gone.
   `workspace-entrypoint.sh` sources as root at container start.
 - `udev_rules/98-rplidar.rules` and `scripts/hotplug-rplidar.sh` go to
   `/etc/udev/rules.d/` and `/opt/rplidar/`.
-- `/etc/bash.bashrc` gets `ROS_DOMAIN_ID` (build arg, default 1 until the
-  [domain-0 switch](../../docs/ROADMAP.md#later-needs-a-robot)), the FastDDS profile, `rmw_fastrtps_cpp`, and the Jazzy and
+- `/etc/bash.bashrc` gets `ROS_DOMAIN_ID` (the container's, else the build arg,
+  default 1 until the [domain-0 switch](../../docs/ROADMAP.md#later-needs-a-robot)),
+  [`dds_env.sh`](#shell-discovery), `rmw_fastrtps_cpp`, and the Jazzy and
   `ros2_ws` setup files.
+
+### Shell discovery
+
+A shell attached to a running stack must share its `ROS_DOMAIN_ID`, and
+`dds_env.sh` picks the profile that finds all of its nodes:
+
+| Shell | Profile |
+| --- | --- |
+| `THORNBOTS_REMOTE_DDS=true` | `/etc/fastdds/profile.xml` (Tailscale peers) |
+| Same user as the stack | `fastdds_shell.xml`: shared memory and loopback UDP |
+| Any other user | `fastdds_shell_udp.xml`: loopback UDP only |
+
+The stack's user is `admin` where it exists, else root; `THORNBOTS_STACK_USER`
+overrides it. The two local profiles exist because (measured 2026-12-27):
+
+- `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` announces only to participant ids
+  0-31. A shell past id 31 never finds a `LOCALHOST` node past id 31.
+- Fast DDS creates its `/dev/shm` files mode 0644. Between two users, topic
+  names arrive over UDP but node names do not: `ros2 node list` is empty while
+  `ros2 topic list` is complete.
+
+`ros2 node list --no-daemon` also needs time on a big stack; pass
+`--spin-time 10`. Check both cases in your own container, as root:
+
+```bash
+scripts/dexec.sh -r -- bash src/isaac_ros_common/tests/check_shell_discovery.sh
+```
 
 ## `sim` is deliberately not in the image
 

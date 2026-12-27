@@ -30,8 +30,10 @@ RUN source /opt/ros/jazzy/setup.bash && \
     rm -rf /var/lib/apt/lists/* /tmp/manifests
 
 COPY isaac_ros_common/docker/fastdds_cable.xml /etc/fastdds/profile.xml
-RUN { echo "export ROS_DOMAIN_ID=1"; \
-      echo 'case "${THORNBOTS_REMOTE_DDS:-false}" in 1|true|TRUE|True) export FASTRTPS_DEFAULT_PROFILES_FILE=/etc/fastdds/profile.xml ;; *) unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ;; esac'; \
+COPY isaac_ros_common/docker/dds_env.sh isaac_ros_common/docker/fastdds_shell.xml \
+    isaac_ros_common/docker/fastdds_shell_udp.xml /etc/fastdds/
+RUN { echo 'export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}"'; \
+      echo "source /etc/fastdds/dds_env.sh"; \
       echo "export RMW_IMPLEMENTATION=rmw_fastrtps_cpp"; \
       echo "source /opt/ros/jazzy/setup.bash"; \
       echo "[ ! -f /workspaces/isaac_ros-dev/install/setup.bash ] || source /workspaces/isaac_ros-dev/install/setup.bash"; \

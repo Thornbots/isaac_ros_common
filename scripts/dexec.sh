@@ -113,12 +113,13 @@ CMD="$(printf '%q ' "$@")"
 # onto the value. Verified 2026-07-26.
 # Both workspace installs are optional: a fresh workspace has none until its
 # first colcon build, and the Mac image has no ros2_ws.
-# /etc/bash.bashrc hardcodes ROS_DOMAIN_ID=1, so an agent container
-# (agent_container.sh) re-asserts its own domain and gz partition afterwards.
-# It also applies THORNBOTS_REMOTE_DDS (container env, default false) here, so
-# images built before the bashrc learned the switch behave the same: off means
-# no profile with Tailscale peers and ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST.
-SOURCE_ENV="{ export PS1='\$ ' && source /etc/bash.bashrc && { [ ! -f /workspaces/ros2_ws/install/setup.bash ] || source /workspaces/ros2_ws/install/setup.bash ; } && { [ ! -f /workspaces/isaac_ros-dev/install/setup.bash ] || source /workspaces/isaac_ros-dev/install/setup.bash ; } ; [ -z \"\${THORNBOTS_ROS_DOMAIN_ID:-}\" ] || export ROS_DOMAIN_ID=\$THORNBOTS_ROS_DOMAIN_ID GZ_PARTITION=\$THORNBOTS_GZ_PARTITION ; [ -z \"\${THORNBOTS_ROS_DOMAIN_ID:-}\" ] || case \"\${THORNBOTS_REMOTE_DDS:-false}\" in 1|true|TRUE|True) ;; *) unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ;; esac ; } >/dev/null"
+# Images built before 2026-12 hardcode ROS_DOMAIN_ID=1 in /etc/bash.bashrc, so
+# the container's own domain (agent_container.sh, thornbots-start.sh) is
+# re-asserted afterwards. A container that carries THORNBOTS_REMOTE_DDS also
+# gets docker/dds_env.sh, from the mounted source or else the image, so those
+# images find every node of the stack too. Without the file: LOCALHOST range.
+DDS_ENV='_f=/workspaces/isaac_ros-dev/src/isaac_ros_common/docker/dds_env.sh; [ -f "$_f" ] || _f=/etc/fastdds/dds_env.sh; if [ -f "$_f" ]; then source "$_f"; else case "${THORNBOTS_REMOTE_DDS:-false}" in 1|true|TRUE|True) ;; *) unset FASTRTPS_DEFAULT_PROFILES_FILE; export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ;; esac; fi; unset _f'
+SOURCE_ENV="{ _domain=\${ROS_DOMAIN_ID:-}; export PS1='\$ ' && source /etc/bash.bashrc && { [ ! -f /workspaces/ros2_ws/install/setup.bash ] || source /workspaces/ros2_ws/install/setup.bash ; } && { [ ! -f /workspaces/isaac_ros-dev/install/setup.bash ] || source /workspaces/isaac_ros-dev/install/setup.bash ; } ; [ -z \"\$_domain\" ] || export ROS_DOMAIN_ID=\$_domain ; [ -z \"\${THORNBOTS_ROS_DOMAIN_ID:-}\" ] || export ROS_DOMAIN_ID=\$THORNBOTS_ROS_DOMAIN_ID GZ_PARTITION=\$THORNBOTS_GZ_PARTITION ; [ -z \"\${THORNBOTS_REMOTE_DDS+x}\" ] || { $DDS_ENV ; } ; } >/dev/null"
 
 if [ "$DETACH" -eq 1 ]; then
     # $$ is the HOST shell's pid, expanded here before the string is sent

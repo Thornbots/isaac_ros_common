@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Container shells while remote DDS is off (dds_env.sh): shared memory plus
+  loopback UDP; nothing leaves this machine. The LOCALHOST discovery range is
+  not used: it announces only to participant ids 0-31, so a shell past id 31
+  never finds a LOCALHOST node past id 31. Peers here are ids 0-127.
+  Same transports as thornbots_pkg/config/fastdds_local.xml. Do not combine
+  with ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST.
+-->
+<dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <profiles>
+    <transport_descriptors>
+      <transport_descriptor>
+        <transport_id>shell_udp</transport_id>
+        <type>UDPv4</type>
+        <maxInitialPeersRange>128</maxInitialPeersRange>
+        <interfaceWhiteList><address>127.0.0.1</address></interfaceWhiteList>
+      </transport_descriptor>
+      <transport_descriptor>
+        <transport_id>shell_shm</transport_id>
+        <type>SHM</type>
+      </transport_descriptor>
+    </transport_descriptors>
+    <participant profile_name="shell_participant" is_default_profile="true">
+      <rtps>
+        <useBuiltinTransports>false</useBuiltinTransports>
+        <userTransports>
+          <transport_id>shell_udp</transport_id>
+          <transport_id>shell_shm</transport_id>
+        </userTransports>
+        <builtin>
+          <initialPeersList>
+            <locator><udpv4><address>127.0.0.1</address></udpv4></locator>
+          </initialPeersList>
+        </builtin>
+      </rtps>
+    </participant>
+  </profiles>
+</dds>
