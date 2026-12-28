@@ -252,6 +252,7 @@ submodule to the recorded SHA and detaches HEAD; `git submodule update
 |---|---|---|
 | 1 | apt: build tools and the `ros-jazzy-isaac-ros-*` packages | this file changes |
 | 2 | `COPY --parents */package.xml`, then `rosdep install` | a `package.xml` changes |
+| 2b | Fast DDS upgrade to 2.14.8 or newer | `FASTDDS_REFRESH` or an earlier layer changes |
 | 3 | `COPY` of every package, then one `colcon build` | any source changes |
 | 4 | `COPY` of `docker/`, then one `RUN` that installs the config files | anything in `docker/` changes |
 
@@ -266,8 +267,8 @@ running container instead.
 
 The Humble image sat at 127 of overlay2's ~128 layers on aarch64, 25 of them
 from this file. On x86_64 (2026-09-26) the Jazzy image is 42: `isaac_ros` 25,
-`realsense` 9, this file 8 (the seven `RUN`/`COPY` steps behind the four
-rows above, plus a 4 kB `WORKDIR`). Check headroom with
+`realsense` 9, this file 8 (seven `RUN`/`COPY` steps, plus a 4 kB
+`WORKDIR`); layer 2b came later. Check headroom with
 `docker inspect <image> --format '{{len .RootFS.Layers}}'`.
 
 ## rosdep and `--skip-keys`
@@ -297,7 +298,7 @@ shipped no `libdiagnostic_updater.so`. Jazzy ships 4.2.x, so the pin is gone.
 - `udev_rules/98-rplidar.rules` and `scripts/hotplug-rplidar.sh` go to
   `/etc/udev/rules.d/` and `/opt/rplidar/`.
 - `/etc/bash.bashrc` gets `ROS_DOMAIN_ID` (the container's, else the build arg,
-  default 1 until the [domain-0 switch](../../docs/ROADMAP.md#later-needs-a-robot)),
+  default 1),
   [`dds_env.sh`](#shell-discovery), `rmw_fastrtps_cpp`, and the Jazzy and
   `ros2_ws` setup files.
 
@@ -519,8 +520,8 @@ the container with `isaac-ros activate` (see [Building](#building) for
 rebuilding after package edits). Running `isaac-ros activate` again from
 another WSL shell attaches a second shell to the running container.
 
-WSLg supplies `DISPLAY` for rviz and gz. If they fail to open, watch in
-Foxglove on `ws://localhost:8765`.
+WSLg supplies `DISPLAY` for rviz and gz. If they fail to open, launch with
+`foxglove:=true` and watch in Foxglove on `ws://localhost:8765`.
 
 ## USB devices
 

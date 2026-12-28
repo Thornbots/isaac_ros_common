@@ -26,7 +26,7 @@ ros2 launch sim shot_hit.launch.py
 ros2 launch sim localization_tests.launch.py
 ```
 
-`headless:=true` drops the windows. Foxglove still serves on port 8765.
+`headless:=true` drops the windows; `foxglove:=true` serves Foxglove on port 8765.
 
 ## What differs from Linux
 
