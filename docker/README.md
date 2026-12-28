@@ -328,6 +328,21 @@ overrides it. The two local profiles exist because (measured 2026-12-27):
 scripts/dexec.sh -r -- bash src/isaac_ros_common/tests/check_shell_discovery.sh
 ```
 
+### Remote DDS payload limit
+
+With the optional Tailscale DDS profile, keep application payloads at or below
+**8,000 bytes per message**. The cross-site Jazzy test exercised 8,000-byte
+payloads at 5 Hz per stream, alongside 32-byte payloads at 20 Hz per stream.
+Across 30 trials, 60,297 of 60,300 messages arrived with their stamps intact;
+the three losses were all best-effort. This is a supported operating limit,
+not an enforced cap or a latency guarantee. Keep bulk topics local and send
+small summaries over DDS; use a separate bulk transfer when every byte matters.
+Switching a large topic to best-effort avoids reliable repairs but doesn't
+make its delivery dependable.
+
+See the [remote DDS investigation](investigations/2026-12-27-remote-dds.md)
+for wire behavior, measured results, and candidate profiles.
+
 ## `sim` is deliberately not in the image
 
 Real hardware never launches gz-sim, so `sim` and its dependencies stay out.
