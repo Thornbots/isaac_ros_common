@@ -70,6 +70,20 @@ RUN source ${ROS_SETUP} && \
     && rm -rf /var/lib/apt/lists/*
 
 ##############################################################################
+# Fast DDS 2.14.8 or newer (malformed discovery/data packet crashes and
+# resource exhaustion). The base layers ship 2.14.7, so upgrade explicitly;
+# the build fails below 2.14.8. fastcdr and rmw_fastrtps move with it. Change
+# the REFRESH value to re-run apt on a cached layer.
+##############################################################################
+ARG FASTDDS_REFRESH=2026-12-27
+RUN : "${FASTDDS_REFRESH}" && apt-get update && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+        ros-jazzy-fastrtps ros-jazzy-fastcdr \
+        ros-jazzy-rmw-fastrtps-cpp ros-jazzy-rmw-fastrtps-shared-cpp && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ros-jazzy-fastrtps)" ge 2.14.8 && \
+    rm -rf /var/lib/apt/lists/*
+
+##############################################################################
 # LAYER 3: our packages, one COPY and one colcon build.
 #
 # .dockerignore already drops sim/, the sim-only robot_localization fork (rosdep
