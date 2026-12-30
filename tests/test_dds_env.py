@@ -41,14 +41,15 @@ class DdsEnvTest(unittest.TestCase):
         for value in ('false', '', 'bogus'):
             self.assertIn('fastdds_shell', resolve(self.SOURCE, THORNBOTS_REMOTE_DDS=value))
 
-    def test_profiles_are_loopback_only_and_reach_128_participants(self):
+    def test_profiles_are_loopback_only_and_reach_one_domain(self):
         for name, kinds in (('fastdds_shell.xml', ['UDPv4', 'SHM']),
                             ('fastdds_shell_udp.xml', ['UDPv4'])):
             root = ET.parse(DOCKER / name).getroot()
             self.assertEqual([e.text for e in root.iterfind('.//d:type', NS)], kinds)
             self.assertEqual({e.text for e in root.iterfind('.//d:address', NS) if e.text.strip()},
                              {'127.0.0.1'})
-            self.assertEqual(root.find('.//d:maxInitialPeersRange', NS).text, '128')
+            # Every id a domain has ports for; id 120's port is the next domain's.
+            self.assertEqual(root.find('.//d:maxInitialPeersRange', NS).text, '120')
             self.assertEqual(root.find('.//d:useBuiltinTransports', NS).text, 'false')
 
     def test_images_source_it_and_keep_the_container_domain(self):
