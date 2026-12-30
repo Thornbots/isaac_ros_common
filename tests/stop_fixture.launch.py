@@ -1,4 +1,3 @@
-"""A real ROS launch with a child that records clean SIGINT shutdown."""
 from launch import LaunchDescription
 from launch.actions import ExecuteProcess
 

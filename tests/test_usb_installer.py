@@ -1,5 +1,3 @@
-"""Exercise the in-target boot handoff without firmware or block-device access."""
-
 import json
 import os
 import shutil
@@ -275,7 +273,6 @@ class CredentialTracingTest(unittest.TestCase):
                         self.assertFalse(any(
                             (word.startswith('-') and any(c in word for c in 'xv'))
                             or word in ('xtrace', 'verbose') for word in words[1:]), line)
-                # Exercise the real startup through sourcing, before provisioning.
                 startup, remainder = script.split('/robot.env"', 1)
                 self.assertTrue(remainder.startswith('\n'))
                 startup = startup.rsplit('source ', 1)[0]

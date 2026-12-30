@@ -1,20 +1,19 @@
 # The workspace natively on a Mac
 
-Sim, the benches and their gz and rviz windows on an Apple Silicon Mac,
-from [RoboStack](https://robostack.github.io/)'s Jazzy packages. No Isaac
-ROS, CUDA or YOLO, as in `../docker/Dockerfile.mac`, but no container, no
-VNC and no Foxglove needed to watch.
+Runs sim, the benches and their gz and rviz windows on an Apple Silicon Mac, from
+[RoboStack](https://robostack.github.io/)'s Jazzy packages. Like
+[`Dockerfile.mac`](../docker/README.md#dockerfilemac) it has no Isaac ROS, CUDA or YOLO.
 
 ## Set up
 
 With [pixi](https://pixi.sh) (`brew install pixi`), from this directory:
 
 ```bash
-pixi install      # the ROS env, into .pixi/
-pixi run build    # colcon build of ../.. into build/ and install/
+pixi install      # the ROS environment, into .pixi/
+pixi run build    # sim, thornbots_pkg, sentry_localization and what they need, except sllidar_ros2
 ```
 
-The container shares `ros2_ws/build` and `install`; these are separate.
+This builds into `build/` and `install/` here, not the workspace's.
 
 ## Run
 
@@ -28,17 +27,13 @@ ros2 launch sim localization_tests.launch.py
 
 `headless:=true` drops the windows; `foxglove:=true` serves Foxglove on port 8765.
 
-## What differs from Linux
+Stop a launch with Ctrl-C: macOS has no `PR_SET_PDEATHSIG`, so `kill -9` leaves nodes running.
 
-`pixi.toml` sets each of these in the env:
+## Constraints
 
-- `LDFLAGS=-Wl,-dead_strip_dylibs`. Every C++ node otherwise links the
-  message packages' Python bindings, which abort it at load on macOS.
-- `FASTDDS_BUILTIN_TRANSPORTS=UDPv4`. Fast DDS's shared memory paces the
-  benches at ~1.7x here, against ~20x on UDP.
-- `python/sitecustomize.py`. SIP strips `DYLD_LIBRARY_PATH` from every
-  Python node (their `#!/usr/bin/env` shebang), so they can't load our
-  message libraries; it rebuilds the path and re-execs once.
-
-A launch killed hard (`kill -9`) leaves its nodes running: macOS has no
-`PR_SET_PDEATHSIG`. Ctrl-C stops them.
+- `LDFLAGS=-Wl,-dead_strip_dylibs` (`pixi.toml`): without it C++ nodes link the message packages'
+  Python bindings and abort at load.
+- `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` (`pixi.toml`): Fast DDS shared memory makes the benches many times
+  slower on macOS.
+- `python/sitecustomize.py`: SIP strips `DYLD_LIBRARY_PATH` from Python nodes, which then cannot load
+  our message libraries, so it rebuilds the path and re-execs once.

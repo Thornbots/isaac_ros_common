@@ -1,7 +1,5 @@
-# isaac-ros-cli reads this only from $ISAAC_ROS_WS/../scripts/ (setup_workspace.sh
-# links it there) or /etc/isaac-ros-cli/, and it replaces the CLI's copy
-# wholesale, so the stock entries stay. context_overrides are relative to the
-# directory holding each Dockerfile: thornbots builds with src/ as context.
+# Replaces the CLI's copy wholesale, so the stock entries must stay. context_overrides are
+# relative to each Dockerfile's directory: thornbots builds with src/ as context.
 image_key_order:
   - isaac_ros.noble.ros2_jazzy.realsense.thornbots
 context_overrides:

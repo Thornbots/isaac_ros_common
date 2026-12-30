@@ -17,48 +17,33 @@ This fork adds the Thornbots image and host setup on top of NVIDIA
 
 ### Agent container ownership
 
-`agent_container.sh` labels every created container and volume with a random
-invocation ID. Automatic exit/signal cleanup checks that ID and removes the
-container by its immutable Docker ID; a reused task name never proves
-ownership. Failed `up` also cleans resources created before the failure.
-Successful `up` leaves them for explicit `down`; `run` cleans them on exit.
-Existing task containers and build/install/log volumes are refused without
-reuse or removal. Use explicit `down` or stale-resource `clean` only for
-resources you own. On Linux it checks the image for the robot entrypoint. The robot image runs
-through it as `admin`; any other image, such as the public amd64
-[`ros-ci` image](../docs/CI.md#warm-portable-ros-ci), runs as root. That image
-holds Gazebo and sim's dependencies, so an x86_64 host can build and test sim
-without a robot image. Set `ISAAC_AGENT_GPU=none` when Docker has no NVIDIA runtime. Files a
-root container writes to `-p`, `-e` or source mounts belong to root until you
-`chown` them from the container.
-Host operation commands live in the
+`scripts/agent_container.sh` makes one task's own container; commands are in the
 [Docker skill](../.claude/skills/isaac-ros-docker/SKILL.md#your-own-container).
+
+- It labels what it creates with a random ID and removes only what carries it: `run` on exit, `up`
+  only on failure. After a successful `up`, remove the container with `down`.
+- It refuses a task name whose container or build, install or log volumes already exist. Use `down`,
+  or `clean` for stale ones, only on resources you own.
+- The robot image runs through its entrypoint as `admin`; any other image runs as root, so files it
+  writes to host mounts belong to root. The public amd64
+  [`ros-ci` image](../docs/CI.md#warm-portable-ros-ci) is enough to build and test `sim` on x86_64.
+- Set `ISAAC_AGENT_GPU=none` when Docker has no NVIDIA runtime.
 
 ### Safe launch stopping
 
-`kill_launch.sh -l` lists only ROS `launch`/`run` roots in the selected
-container. Stop a listed root with `kill_launch.sh <pid>`, or stop matching
-roots directly with `kill_launch.sh --match <literal-command-substring>`.
-`ISAAC_ROS_CONTAINER` selects the target, as for `dexec.sh`. There is no force
-bypass; PID 1, non-ROS commands and foreign processes are refused.
+`kill_launch.sh -l` lists the ROS `launch`/`run` roots in the container `ISAAC_ROS_CONTAINER` names, as
+for `dexec.sh`. Stop one with `kill_launch.sh <pid>`, or by command text with
+`kill_launch.sh --match <substring>`. PID 1, non-ROS commands and foreign processes are refused, with
+no force option.
 
-The helper compares each process's mount namespace and exact cgroup membership
-with its own inside the container. Both must match, including with `--pid=host`
-and a shared cgroup namespace. Empty command lines (kernel threads) are excluded.
-It finds descendants through parent PIDs and sends SIGINT individually through
-Linux pidfds after rechecking scope and start time. It never signals a process
-group, which could include foreign processes. Python with `pidfd_open` and
-`pidfd_send_signal` and a supporting Linux kernel are required; missing support
-fails closed. Processes that deliberately move to another namespace/cgroup are
-refused; children spawned after the snapshot rely on ROS launch's shutdown.
+- The robot and `isaac-ros activate` run with `--pid=host`, so a visible PID may belong to the host or
+  another container. The helper requires the same mount namespace and cgroup as its own.
+- It sends SIGINT to each descendant through a pidfd, never to a process group, which could hold
+  foreign processes. Without pidfd support in Python and the kernel it refuses to run.
+- Children started after its snapshot are left to ROS launch's own shutdown.
 
-The release-4.6 CLI's `run_dev.py` defaults to `--pid=host`, and robot
-startup requests it explicitly in `isaac-ros-startup/thornbots-start.sh`.
-`agent_container.sh` leaves Docker's
-private PID namespace default. Host PID visibility never establishes ownership.
-The integration regression is `bash tests/test_kill_launch.sh` on macOS with
-Colima and the existing `thornbots-mac` image. It creates/removes its own agent
-containers in both PID modes; it never operates on the robot.
+Test with `bash tests/test_kill_launch.sh` on a Mac with Colima and the `thornbots-mac` image. It uses
+its own agent containers.
 
 ## Overview
 

@@ -1,4 +1,3 @@
-"""jetson_setup.sh leaves isaac-ros activate no host credential mounts on a robot."""
 from pathlib import Path
 import subprocess
 import tempfile
@@ -28,7 +27,7 @@ class RobotDockerArgs(unittest.TestCase):
 
     def test_stock_mounts_are_emptied_and_kept_aside(self):
         self.args.write_text(STOCK)
-        for _ in range(2):  # setup is safe to re-run
+        for _ in range(2):
             self.run_block()
             self.assertEqual(self.args.read_text(), '')
             self.assertEqual(self.stock.read_text(), STOCK)
@@ -43,7 +42,6 @@ class RobotDockerArgs(unittest.TestCase):
         self.assertLess(install, self.source.index(f'A={ARGS}\n'))
 
     def test_workspace_config_adds_no_docker_args(self):
-        # setup_workspace.sh links scripts/ into the CLI's search path.
         self.assertFalse((SETUP.parent / '.isaac_ros_dev-dockerargs').exists())
 
 

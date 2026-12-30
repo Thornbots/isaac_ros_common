@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Offline dependency check; an explicit immutable ID is used by the pull helper.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SRC="$(cd "$SCRIPT_DIR/../.." && pwd -P)"

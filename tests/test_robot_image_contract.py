@@ -1,4 +1,3 @@
-"""Validate the byte-level dependency contract against published-image layouts."""
 import importlib.util
 from pathlib import Path
 import shutil

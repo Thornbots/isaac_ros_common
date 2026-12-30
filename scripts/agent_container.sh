@@ -7,39 +7,11 @@
 #   agent_container.sh env   <task>      # export lines for dexec.sh/smoke.sh
 #   agent_container.sh ls
 #   agent_container.sh clean [-t HOURS] [-n]   # stale labelled containers only
-#
-# Container isaac-agent-<task>, labelled thornbots.agent=<task>, is made from
-# the image the user's container runs (laptop) or thornbots-mac (Mac mini).
-# Isolation is enforced here, not by convention:
-#   - ROS_DOMAIN_ID (100-199) and GZ_PARTITION (agent-<task>-<domain>) are
-#     allocated under a lock and refused when any labelled container has them;
-#     sim's MCB PTY link derives from both (/tmp/mcb_emulator_pty-<part>-<dom>).
-#   - bridge network, private IPC, no published ports, not privileged: the
-#     user's host-network container and other agents cannot see its sockets.
-#   - DDS stays on the machine. The container env has THORNBOTS_REMOTE_DDS=false
-#     and THORNBOTS_FOXGLOVE=false; dexec.sh then gives shells a loopback-only
-#     Fast DDS profile (docker/dds_env.sh), and launches
-#     start no Foxglove bridge. -T turns remote DDS on (cable profile with the
-#     robots' Tailscale peers) and -F Foxglove, for tasks that test them.
-#   - On Colima that is also enforced in the VM: forwarded bridge traffic to
-#     100.64.0.0/10 (Tailscale) is dropped by a THORNBOTS-AGENT chain that a
-#     systemd unit re-creates after every Docker start, so it survives
-#     `colima stop/start`. -T lifts it for this task only, on a dedicated
-#     bridge. The user's host-network container never crosses that chain.
-#   - mounts: SRC at .../isaac_ros-dev/src (default: the checkout holding this
-#     script; refused if it is $ISAAC_ROS_WS/src or already mounted by another
-#     agent), optional EVIDENCE at /evidence, and per-task build/install/log
-#     volumes. Nothing else from the host.
-#   - -c/-m (or ISAAC_AGENT_CPUS/ISAAC_AGENT_MEM) cap CPU and memory.
-# ISAAC_AGENT_GPU=none skips NVIDIA runtime injection for hosts without it.
-# On Linux, an image without the robot entrypoint (the ros-ci image) runs as root.
-# -p persists build/install/log in ARTIFACT_ROOT at canonical workspace paths;
-# -n disables networking, -z executes without shell/ROS setup, --pull never.
-# -r mounts source read-only, including a shared robot checkout for checks.
-# Persistent mode permits the robot shared workspace; callers serialize builds.
-# Never touches an unlabelled container, notably isaac_ros_jazzy_container.
-# On macOS (the mini) `up` starts Colima if needed and `down`/`clean` stop it
-# when no container is left running. bash 3.2 compatible.
+# -e: mount at /evidence. -p: keep build/install/log there. -r: read-only source. -n: no network.
+# -z: no shell/ROS setup. -T: remote DDS to the robots. -F: Foxglove. -d: ROS domain (100-199).
+# ISAAC_AGENT_GPU=none: no NVIDIA runtime. Details: the isaac-ros-docker skill.
+
+# Must run under macOS's bash 3.2, and never touch a container without our label.
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -70,9 +42,8 @@ OWN_VOLUMES=()
 OWN_COLIMA=0
 OWN_NETWORK=""
 RUN_PID=""
-# A kernel lock on fd 9, dropped when its holders exit, so a lock is never stale.
-# The file stays; never delete it. Read-only open lets other users lock it too.
-# Children that outlive us (colima's daemons) must not inherit fd 9.
+# A kernel lock on fd 9, so never stale. Never delete the file, and close fd 9 in children that
+# outlive us (colima's daemons).
 lock() {
     local i=0 rc
     [ -e "$LOCK" ] || (umask 022 && : >>"$LOCK") || die "cannot create lock $LOCK"
@@ -100,8 +71,7 @@ colima_up() {
     return 0
 }
 
-# Install in the VM, not its ephemeral iptables state. Docker start/restart
-# runs the unit after Docker recreates DOCKER-USER; Colima boots Docker normally.
+# A systemd unit, because Docker recreates DOCKER-USER on every start.
 colima_guard() {
     [ "$OS" = Darwin ] || return 0
     colima ssh -- sudo sh -s 9<&- <<'GUARD' || die "cannot install Colima DDS egress guard"
@@ -135,8 +105,7 @@ systemctl start thornbots-agent-guard.service
 GUARD
 }
 
-# Caller holds the lock, so a concurrent `up` cannot land between check and stop.
-# A failed `docker ps` says nothing about other agents' containers: keep the VM.
+# Caller holds the lock. If `docker ps` fails, keep the VM: other agents may be using it.
 colima_stop_if_idle() {
     [ "$OS" = Darwin ] || return 0
     colima status >/dev/null 2>&1 9<&- || return 0
@@ -154,9 +123,7 @@ valid_task() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9-]{0,39}$'; }
 cname() { echo "isaac-agent-$1"; }
 label_of() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null; }
 
-# Domains/partitions taken by any labelled container (running or not) plus the
-# ROS_DOMAIN_ID env of every running one.
-taken() { # field: domain|partition
+taken() { # domain|partition
     local c
     docker ps -aq --filter "label=$LABEL" | while read -r c; do label_of "$c" "thornbots.$1"; done
     if [ "$1" = domain ]; then
@@ -177,17 +144,16 @@ pick_image() {
     echo "$img"
 }
 
-# The robot image creates `admin` in its entrypoint; other Linux images, such as
-# ghcr.io/thornbots/isaac-ros:ros-ci-*, have neither and run as root like the Mac's.
+# Only the robot image creates `admin`, in this entrypoint; every other image runs as root.
 ROBOT_ENTRYPOINT=/usr/local/bin/scripts/workspace-entrypoint.sh
-has_robot_entrypoint() { # image
+has_robot_entrypoint() {
     local rc=0
     docker run --rm --pull never --network none --entrypoint /usr/bin/test "$1" -x "$ROBOT_ENTRYPOINT" || rc=$?
     [ "$rc" -le 1 ] || die "cannot inspect image $1 (exit $rc)"
     return "$rc"
 }
 
-remove_task() { # task; removes container + volumes, only if labelled for this task
+remove_task() {
     local task="$1" c v
     c="$(cname "$task")"
     if docker inspect "$c" >/dev/null 2>&1; then
@@ -209,8 +175,8 @@ cmd_down() {
     lock; remove_task "$task"; say "removed $(cname "$task")"; colima_stop_if_idle; unlock
 }
 
-# EXIT cleanup is scoped to a random creation label, never to a reusable task.
-# Names are recorded before API calls so a failed/interrupted create is covered.
+# Matches this run's random label, never a reusable task name. Names are recorded before the
+# API calls, so an interrupted create is covered.
 cleanup_invocation() {
     local rc=$? v id removed=0
     trap - EXIT
@@ -276,7 +242,7 @@ cmd_up() {
     [ "$allow_dds" -eq 0 ] || [ "$network" = bridge ] || die "-T cannot be combined with -n"
     docker inspect "$c" >/dev/null 2>&1 \
         && { local state; state="$(state_of "$c")"; unlock; die "$c already exists, ${state:-state unknown} (task name in use; 'down $task' if it is yours)"; }
-    # Same checkout under two agents would share build state and edits.
+    # Two agents on one checkout would share build state and edits.
     local other
     other="$(docker ps -aq --filter "label=$LABEL" | while read -r x; do
         [ "$(label_of "$x" thornbots.src)" = "$src" ] && echo "$x"
@@ -320,7 +286,7 @@ cmd_up() {
             || die "volume $c-$v is not owned by this invocation"
     done
     if [ "$allow_dds" -eq 1 ]; then
-        # A distinct bridge name keeps this exception scoped to the task's network.
+        # A distinct bridge keeps the exception to this task's network.
         local bridge_name
         bridge_name="ta$(printf '%s' "$INVOCATION" | cksum | awk '{print $1}')"
         OWN_NETWORK="$c-dds"
@@ -401,7 +367,7 @@ cmd_run() {
     [ "${1:-}" = "--" ] && shift
     [ "$#" -gt 0 ] || die "run: no command"
     cmd_up "$task" ${opts[@]+"${opts[@]}"} || exit 1
-    # Bash defers traps during a foreground external command; wait is interruptible.
+    # Bash defers traps during a foreground command; wait is interruptible.
     if [ "$CLEAN_EXEC" -eq 1 ]; then
         local exec_user="$AGENT_USER" exec_home=/root exec_domain exec_partition
         [ "$exec_user" = root ] || exec_home="/home/$exec_user"
@@ -430,9 +396,7 @@ cmd_ls() {
 
 state_of() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null; }
 
-# Removes labelled containers older than HOURS that are stopped or whose only
-# processes are init and sleep (plus a ros2 daemon), and labelled volumes older
-# than that that have no container.
+# Idle means stopped, or only init, sleep and a ros2 daemon.
 cmd_clean() {
     local hours=6 dry=0 opt
     OPTIND=1
@@ -444,8 +408,8 @@ cmd_clean() {
         task="$(label_of "$c" "$LABEL")"; created="$(label_of "$c" thornbots.created)"
         [ "${created:-0}" -lt "$cutoff" ] || continue
         case "$(state_of "$c")" in
-            exited|dead|created) ;; # no processes to protect, and `top` always fails
-            *)  # A container whose process list cannot be read is kept, never removed.
+            exited|dead|created) ;; # `top` always fails on these
+            *)  # unreadable process list: keep it, never remove
                 busy="$(docker top "$c" -eo pid,args 2>/dev/null)" || { say "keep $task: cannot list processes"; continue; }
                 busy="$(printf '%s\n' "$busy" | tail -n +2 | grep -v -e 'sleep infinity' -e 'ros2-daemon' || true)"
                 if [ -n "$busy" ]; then say "keep $task: processes running"; continue; fi ;;

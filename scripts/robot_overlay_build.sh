@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Invoked in a clean environment by build_robot_overlay.sh, with no network.
+# Runs in build_robot_overlay.sh's container, with no network and a clean environment.
 set -eo pipefail
 cd /workspaces/isaac_ros-dev
 source /opt/ros/jazzy/setup.bash
 export MAKEFLAGS=-j2
-# Clean execution deliberately drops image shell setup; Orins target sm_87.
+# The Orins' GPU is sm_87.
 export CUDACXX=/usr/local/cuda/bin/nvcc
 export PATH="/usr/local/cuda/bin:$PATH"
 packages=(sllidar_ros2 dji_serial_bridge roi_depth_query rf2o_laser_odometry

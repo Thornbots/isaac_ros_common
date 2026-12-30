@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Build all robot packages offline, retaining artifacts at their runtime paths.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SRC="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -8,7 +7,7 @@ WS="$(dirname "$SRC")"
 if [[ "${1:-}" == --check ]]; then exec "$SCRIPT_DIR/check_robot_image.sh"; fi
 mkdir "$WS/.robot-overlay.lock" || { echo 'Another overlay build is active (or stale .robot-overlay.lock).' >&2; exit 1; }
 trap 'rmdir "$WS/.robot-overlay.lock"' EXIT
-# Refuse to mutate symlink installs currently mounted by the robot runtime.
+# The running stack mounts these artifacts.
 if [[ "$(docker inspect --format '{{.State.Running}}' thornbots-runtime 2>/dev/null || true)" == true ]]; then
     MOUNTS="$(docker inspect --format '{{range .Mounts}}{{println .Source}}{{end}}' thornbots-runtime)"
     while IFS= read -r mount; do
@@ -21,7 +20,7 @@ fi
 rm -f "$WS/.robot-overlay-image"
 IMAGE="$(cat "$WS/.robot-image")"
 "$SCRIPT_DIR/check_robot_image.sh" "$IMAGE"
-# A changed underlay invalidates CMake's cached dependency paths.
+# A changed underlay invalidates CMake's cached paths.
 if [[ "$(cat "$WS/.robot-overlay-build-image" 2>/dev/null || true)" != "$IMAGE" ]]; then
     for dir in build install log; do
         if [[ -d "$WS/$dir" ]]; then find "$WS/$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; fi

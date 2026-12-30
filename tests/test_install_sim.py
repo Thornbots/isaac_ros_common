@@ -1,5 +1,3 @@
-"""install-sim.sh must not let rosdep replace the image's librealsense."""
-
 import os
 from pathlib import Path
 import re

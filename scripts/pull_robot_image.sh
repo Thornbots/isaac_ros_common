@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Pull occasionally while online; pin only a compatible immutable image locally.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SRC="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
@@ -11,7 +10,7 @@ REF="ghcr.io/thornbots/isaac-ros:$TAG"
 docker pull "$REF"
 IMAGE="$(docker image inspect --format '{{.Id}}' "$REF")"
 "$SCRIPT_DIR/check_robot_image.sh" "$IMAGE"
-# Keep the prepared image tagged even when the remote nightly tag moves.
+# Keeps pruning from removing the image once the nightly tag moves.
 docker tag "$IMAGE" "thornbots-robot-base:${IMAGE#sha256:}"
 TEMP="$(mktemp "$WS/.robot-image.XXXXXXXX")"
 trap 'rm -f "$TEMP"' EXIT

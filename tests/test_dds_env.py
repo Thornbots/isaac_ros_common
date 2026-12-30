@@ -1,4 +1,3 @@
-"""Shell DDS environment: dds_env.sh, dexec.sh and both images' bashrc lines."""
 from pathlib import Path
 import os
 import re
@@ -12,7 +11,7 @@ NS = {'d': 'http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles'}
 
 
 def resolve(script, **env):
-    """Source script in a clean bash; return 'profile basename|range|domain'."""
+    """Return 'profile basename|range|domain'."""
     out = subprocess.run(
         ['bash', '-c', script + '\nprintf "%s|%s|%s" "${FASTRTPS_DEFAULT_PROFILES_FILE##*/}" '
          '"${ROS_AUTOMATIC_DISCOVERY_RANGE-unset}" "${ROS_DOMAIN_ID-unset}"'],
@@ -58,7 +57,6 @@ class DdsEnvTest(unittest.TestCase):
             self.assertIn('echo "source /etc/fastdds/dds_env.sh"', text)
             self.assertNotIn('LOCALHOST', text)
             echo = re.search(r'echo ["\']export ROS_DOMAIN_ID=.*?(?=; \\)', text).group(0)
-            # The build's ROS_DOMAIN_ID argument is 1; the line it writes runs later.
             line = subprocess.check_output(['bash', '-c', echo], text=True,
                                            env={'PATH': '/usr/bin:/bin', 'ROS_DOMAIN_ID': '1'})
             self.assertTrue(resolve(line).endswith('|1'), name)

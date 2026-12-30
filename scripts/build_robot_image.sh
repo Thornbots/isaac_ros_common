@@ -1,14 +1,7 @@
 #!/bin/bash
-# build_robot_image.sh: build the robots' image (arm64-jetpack) on a robot, an
-# arm64 host (the Mac's colima VM) or an x86 laptop under QEMU, then optionally
-# ship it:
-#   build_robot_image.sh                    # build; prints the tag
-#   build_robot_image.sh ts-nano-sentry ... # build, then push and pull on each robot
-#   SEED_FROM=blaises-mini build_robot_image.sh ...  # first copy missing base layers
-#   DRY_RUN=1 build_robot_image.sh          # print the tag and base layers only
-# Same tag `isaac-ros activate` computes on a robot from the same checkout, so
-# activate there starts it without building.
-# see isaac_ros_common/docker/README.md for design rationale
+# build_robot_image.sh [ROBOT...]: build the arm64-jetpack image, then ship it to each robot.
+# DRY_RUN=1: print the tags only. SEED_FROM=<host>: copy missing base layers from it first.
+# See docker/README.md.
 set -euo pipefail
 
 HERE="$(dirname "$(realpath "$0")")"
@@ -16,8 +9,6 @@ export ISAAC_ROS_WS="$(realpath "$HERE/../../..")"
 P="${ISAAC_ROS_CLI_PREFIX:-$HOME/.local/share/isaac-ros-cli}"
 export ISAAC_ROS_CLI_ETC="$P/etc" PYTHONPATH="$P/lib"
 
-# The CLI builds with `--builder default`; on the Mac the context is colima, so
-# point the default context at it.
 export DOCKER_HOST="${DOCKER_HOST:-$(docker context inspect -f '{{.Endpoints.docker.Host}}')}"
 arch=$(docker info --format '{{.Architecture}}')
 if [ "$arch" = x86_64 ]; then
@@ -31,9 +22,8 @@ fi
 [ -x "$P/venv/bin/python" ] || bash "$HERE/install_isaac_ros_cli.sh" >&2
 bash "$HERE/setup_workspace.sh" >/dev/null
 
-# activate's own config merge, build args and layer order, with the platform
-# pinned to Jetson instead of detected from this host. BUILD unset: print the
-# image's tag, then each base layer's local tag.
+# activate's own config merge and layer order, with the platform pinned so the tag matches a
+# robot's. BUILD unset: only print the image tag, then the base layers' tags.
 cli() {
     "$P/venv/bin/python" - <<'EOF'
 import os, sys
@@ -71,16 +61,13 @@ BASES=$(tail -n +2 <<<"$names")
 
 have() { docker image inspect "$1" >/dev/null 2>&1; }
 if [ -n "${SEED_FROM:-}" ]; then
-    # Once per base-layer change: docker save on the host that has them (the Mac
-    # mini), loaded here. Saves rebuilding librealsense under QEMU.
     for b in $BASES; do
         have "$b" && continue
         echo "copying $b from $SEED_FROM"
         ssh "$SEED_FROM" "PATH=/opt/homebrew/bin:/usr/local/bin:\$PATH docker save $b" | docker load
     done
 fi
-# With every base layer here, build only Dockerfile.thornbots on them: the CLI's
-# own skip asks the registry, which never has them.
+# The CLI's own skip asks the registry, which never has the base layers.
 mode=leaf
 for b in $BASES; do have "$b" || mode=all; done
 echo "building ($mode layers) $TAG"
@@ -89,10 +76,8 @@ have "$TAG" || { echo "no $TAG: the build failed" >&2; exit 1; }  # the CLI can 
 echo "built $TAG ($(docker image inspect -f '{{len .RootFS.Layers}}' "$TAG") layers)"
 
 [ $# -gt 0 ] || exit 0
-# A registry on this host, pulled through an ssh -R tunnel: only layers the
-# robot lacks cross, and docker trusts plain-http registries on localhost. 5055,
-# as macOS AirPlay holds 5000. A registry this run started is stopped on exit,
-# keeping its cache: left running, it keeps the Mac's colima VM from stopping.
+# Docker trusts plain-http registries only on localhost, hence ssh -R. Port 5000 is macOS
+# AirPlay's. Stop a registry we started, or it keeps the Mac's colima VM running.
 running=$(docker ps -q -f 'name=^thornbots-registry$')
 [ -n "$running" ] || trap 'docker stop thornbots-registry >/dev/null 2>&1 || true' EXIT
 docker start thornbots-registry >/dev/null 2>&1 ||

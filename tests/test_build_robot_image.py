@@ -1,4 +1,3 @@
-"""Exercise the shipping registry's lifetime in build_robot_image.sh."""
 import os
 from pathlib import Path
 import shutil

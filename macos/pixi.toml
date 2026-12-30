@@ -1,6 +1,3 @@
-# The workspace natively on an Apple Silicon Mac, from RoboStack: sim, the
-# benches and their gz and rviz windows on the Mac's screen. No Isaac ROS,
-# CUDA or YOLO. See README.md.
 [workspace]
 name = "thornbots-macos"
 channels = ["robostack-jazzy", "conda-forge"]
@@ -40,16 +37,12 @@ pytest = ">=9.0.3"
 setuptools = "<80"
 
 [activation.env]
-# Drop libraries a program never uses. Without it every C++ node links the
-# message packages' Python bindings, whose PyExc_*/Py*_Type data symbols
-# macOS binds at load, and aborts before main.
+# Otherwise C++ nodes link the message packages' Python bindings and abort before main on macOS.
 LDFLAGS = "-Wl,-dead_strip_dylibs"
-# Fast DDS's shared-memory transport paces the benches at ~1.7x here, against
-# ~20x on UDP loopback (estimation bench, 2026-09-30).
+# Shared memory slows the benches about tenfold on macOS.
 FASTDDS_BUILTIN_TRANSPORTS = "UDPv4"
-# python/sitecustomize.py puts DYLD_LIBRARY_PATH back in Python nodes.
 PYTHONPATH = "$PIXI_PROJECT_ROOT/python"
 
 [tasks]
-# sllidar_ros2 is Linux-only and sim never starts it.
+# sllidar_ros2 is Linux-only.
 build = { cmd = "colcon build --base-paths ../.. --symlink-install --packages-up-to sim thornbots_pkg sentry_localization --packages-ignore sllidar_ros2 --cmake-args -DBUILD_TESTING=OFF -G Ninja", cwd = "." }

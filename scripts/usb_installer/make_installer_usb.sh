@@ -2,17 +2,11 @@
 # make_installer_usb.sh: a keyboard-free JetPack 7.2.1 installer for one robot.
 #   ./make_installer_usb.sh --robot hero --iso <jetsoninstaller-r39.2.1-...iso> \
 #       --out hero.iso [--dev /dev/sdX]
-# Rebuilds NVIDIA's ISO with GRUB going straight to "Install on NVMe" plus
-# nooemconfig oem-iso-cfg set-hd-boot-1st, and an /oemdata the installer runs
-# in the new system (oem-iso-cfg.sh). Env: ROBOT_PASSWORD (default: the
-# first line of ~/.config/thornbots/robot-password, shared by all robots),
-# TS_AUTHKEY (default ~/.config/thornbots/tailscale-authkey: an auth key or
-# an OAuth client secret for tag:jetsons; without one, join by hand),
-# SSH_PUBKEY (default ~/.ssh/id_ed25519.pub), WIFI_SSID (default RHIT-OPEN),
-# XORRISO (default xorriso). --dev writes and verifies the stick: /dev/sdX on
-# Linux, /dev/diskN on macOS (brew install xorriso openssl, with Homebrew's
-# openssl first on PATH: the system LibreSSL cannot hash the password).
-# see README.md for design rationale
+# --dev OVERWRITES that disk, so check which one it is: /dev/sdX, or /dev/diskN on macOS (needs Homebrew's openssl
+# first on PATH; LibreSSL cannot hash the password).
+# Env, with defaults: ROBOT_PASSWORD (first line of ~/.config/thornbots/robot-password),
+# TS_AUTHKEY (~/.config/thornbots/tailscale-authkey, an auth key or tag:jetsons OAuth secret; none:
+# join by hand), SSH_PUBKEY (~/.ssh/id_ed25519.pub), WIFI_SSID (RHIT-OPEN), XORRISO (xorriso).
 set -euo pipefail
 ROBOT="" ISO="" OUT="" DEV=""
 while [ $# -gt 0 ]; do
@@ -34,7 +28,7 @@ PWFILE="$HOME/.config/thornbots/robot-password"
 XORRISO="${XORRISO:-xorriso}"
 SSH_PUBKEY="${SSH_PUBKEY:-$HOME/.ssh/id_ed25519.pub}"
 HERE="$(dirname "$(readlink -f "$0")")"
-# Assigned here, not inside printf, so a failed command stops the build.
+# Not inside printf, so a failed command stops the build.
 PASSWORD_HASH=$(openssl passwd -6 "$ROBOT_PASSWORD") || PASSWORD_HASH=""
 hash_re='^\$6\$[./0-9A-Za-z]+\$[./0-9A-Za-z]{86}$'
 [[ $PASSWORD_HASH =~ $hash_re ]] || {
@@ -47,7 +41,6 @@ SSH_KEY=$(cat "$SSH_PUBKEY") && [ -n "$SSH_KEY" ] || {
 }
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 
-# ── GRUB: default into the NVMe entry, no menu wait, our flags on it
 "$XORRISO" -osirrox on -indev "$ISO" -extract /boot/grub/grub.cfg "$W/grub.cfg" 2>/dev/null
 chmod u+w "$W/grub.cfg"
 grep -q 'menuentry "Install on NVMe"' "$W/grub.cfg" || { echo "no NVMe entry in $ISO" >&2; exit 1; }
@@ -56,7 +49,6 @@ sed -e 's/^set default=0$/set default="0>0"/' -e 's/^set timeout=-1$/set timeout
     "$W/grub.cfg" > "$W/grub.new" && mv "$W/grub.new" "$W/grub.cfg"
 grep -q 'nooemconfig oem-iso-cfg' "$W/grub.cfg" && grep -q 'default="0>0"' "$W/grub.cfg"
 
-# ── /oemdata: the in-target script, first-boot stage, and this robot's settings
 mkdir -p "$W/oemdata"
 cp "$HERE/oem-iso-cfg.sh" "$HERE/finish-boot-order.sh" "$HERE/nvme_boot_entry.py" "$HERE/robot-firstboot.sh" "$HERE/robot-firstboot.service" "$W/oemdata/"
 {

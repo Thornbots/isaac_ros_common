@@ -1,4 +1,3 @@
-"""Fail closed when a selected process changes before pidfd signalling."""
 import importlib.util
 from pathlib import Path
 import unittest

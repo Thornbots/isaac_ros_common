@@ -1,11 +1,7 @@
 #!/bin/bash
-# install_isaac_ros_cli.sh: isaac-ros-cli for the current user, no root, on
-# hosts without its apt package (the Arch laptop, the Mac). Ubuntu hosts use apt:
-#   sudo apt-get install isaac-ros-cli && sudo isaac-ros init docker
-# The CLI hardcodes /etc, /usr/lib and /usr/share paths. This copies it under
-# $PREFIX and rewrites those paths in its Python only; the Dockerfiles are
-# untouched, so image hashes match an apt install. Needs git and uv.
-# Result: ~/.local/bin/isaac-ros, in docker mode. Safe to re-run.
+# isaac-ros-cli for the current user, no root, for hosts without its apt package. Needs git and uv.
+# Ubuntu: sudo apt-get install isaac-ros-cli && sudo isaac-ros init docker
+# Rewrites paths in the Python only: touching the Dockerfiles would change the image hashes.
 set -euo pipefail
 
 REF="${ISAAC_ROS_CLI_REF:-release-4.6}"
@@ -22,17 +18,17 @@ rm -rf "$PREFIX/etc" "$PREFIX/lib" "$PREFIX/share"
 mkdir -p "$PREFIX/etc" "$PREFIX/lib" "$PREFIX/share"
 cp -r "$SRC/docker" "$SRC/config/.build_image_layers.yaml" \
     "$SRC/config/.isaac_ros_common-config" "$PREFIX/etc/"
-echo "ISAAC_ROS_ENVIRONMENT=docker" > "$PREFIX/etc/environment.conf"  # isaac-ros init docker
+echo "ISAAC_ROS_ENVIRONMENT=docker" > "$PREFIX/etc/environment.conf"
 cp "$SRC/config/config.yaml" "$PREFIX/share/"
 cp -r "$SRC/src/isaac_ros_cli" "$SRC"/scripts/run_dev/*.py "$PREFIX/lib/"
-# grep --null and perl -pi behave the same on GNU and BSD (macOS); sed -i doesn't.
+# Not sed -i: it differs between GNU and BSD.
 grep -rl --null --include='*.py' -e /etc/isaac-ros-cli -e /usr/lib/isaac-ros-cli \
     -e /usr/share/isaac-ros-cli "$PREFIX/lib" | xargs -0 perl -pi \
     -e "s|/etc/isaac-ros-cli|$PREFIX/etc|g;" \
     -e "s|/usr/lib/isaac-ros-cli|$PREFIX/lib|g;" \
     -e "s|/usr/share/isaac-ros-cli|$PREFIX/share|g"
 
-# Noble's python and pydantic 1.x, which the CLI's validator is written for.
+# The CLI's validator needs pydantic 1.x.
 uv venv -q --allow-existing --python 3.12 "$PREFIX/venv"
 uv pip install -q --python "$PREFIX/venv/bin/python" 'click>=8' 'pydantic<2' termcolor pyyaml
 

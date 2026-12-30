@@ -1,11 +1,4 @@
-"""
-Restore DYLD_LIBRARY_PATH in Python ROS nodes on macOS.
-
-SIP strips DYLD_* from any process started through /usr/bin/env, the
-shebang of every installed ROS Python node, and dyld reads it only at exec,
-so typesupport can't dlopen a workspace's message libraries. Rebuild it
-from AMENT_PREFIX_PATH, which survives, and re-exec this interpreter once.
-"""
+"""SIP strips DYLD_* from Python nodes, so rebuild it from AMENT_PREFIX_PATH and re-exec once."""
 import os
 import sys
 
