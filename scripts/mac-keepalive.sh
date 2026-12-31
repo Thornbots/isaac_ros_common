@@ -1,12 +1,5 @@
 #!/bin/bash
-# mac-keepalive.sh: keep the Mac container reachable. Run it on the host;
-# it (re)creates the tmux session `keepalive` with three windows:
-#   docker   - ssh forward ~/.colima/default/docker.sock -> VM's docker.sock
-#   foxglove - ssh forward <tailscale IP>:8765 -> the container's bridge
-#   watch    - docker-starts the container if it stopped (never creates one);
-#              restarts colima only when the VM itself stops answering ssh
-# colima's own docker.sock forward rides one ssh ControlMaster nobody
-# supervises; these loops replace it and reconnect within seconds.
+# Run on the Mac: (re)creates the tmux session `keepalive`. See docker/README.md, "Dockerfile.mac".
 set -u
 SELF="$(realpath "$0")"
 source "$(dirname "$SELF")/container.sh"
@@ -17,9 +10,8 @@ SOCK="$HOME/.colima/default/docker.sock"
 t() { perl -e 'alarm shift; exec @ARGV' "$@"; }  # macOS has no timeout(1)
 log() { echo "$(date '+%F %T') $*"; }
 
-# ssh into the colima VM: vm_ssh [ssh options...] -- [remote command...].
-# Fresh config every call, since the VM's ssh port changes on each colima
-# start. ControlMaster=no: never share (or become) colima's ssh.sock master.
+# Fresh config every call: the VM's ssh port changes on each start. ControlMaster=no: never
+# share or become colima's ssh.sock master.
 vm_ssh() {
     local opts=()
     while [ $# -gt 0 ] && [ "$1" != -- ]; do opts+=("$1"); shift; done
@@ -50,7 +42,6 @@ foxglove)
         log "foxglove forward up: ws://$TS_IP:$PORT -> $IP"
         vm_ssh -N -L "$TS_IP:$PORT:$IP:$PORT" &
         pid=$!
-        # Reconnect on exit, or when the container's IP moves.
         while kill -0 "$pid" 2>/dev/null; do
             sleep 10
             NEW=$(container_ip)
@@ -77,7 +68,7 @@ watch)
         sleep 30
     done ;;
 "")
-    # Replace any earlier session and the forwards it (or a hand-run ssh) left.
+    # Also the forwards an earlier session or hand-run ssh left.
     tmux kill-session -t keepalive 2>/dev/null
     pkill -f "ssh -F .*colima_ssh.cfg .*-L" 2>/dev/null
     tmux new -d -s keepalive -n docker "$SELF docker"

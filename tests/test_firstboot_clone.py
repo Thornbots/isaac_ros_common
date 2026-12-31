@@ -1,5 +1,3 @@
-"""Interrupt the first-boot workspace clone, then retry it with real git."""
-
 import os
 import shutil
 import subprocess

@@ -15,7 +15,7 @@ import uuid
 GLOBAL = '8be4df61-93ca-11d2-aa0d-00e098032b8c'
 END = b'\x7f\xff\x04\x00'
 LOADER = '\\EFI\\BOOT\\BOOTAA64.efi'
-VARIABLE_ATTRS = 7  # Nonvolatile, boot-service and runtime access, separate from load attrs.
+VARIABLE_ATTRS = 7  # nonvolatile, boot-service and runtime access
 
 
 def require(condition, message):
@@ -65,7 +65,7 @@ def parse_variable(raw):
 
 
 def nvme_prefix(nodes):
-    # Limit inherited nodes to the hardware/ACPI forms used by firmware, through NVMe.
+    # Only the hardware/ACPI node forms this firmware uses.
     allowed = {(1, 1): 6, (1, 3): 24, (1, 4): None, (2, 1): 12}
     prefix = []
     for kind, subtype, node in nodes:
@@ -127,7 +127,7 @@ def select_path(variables, identity, suffix):
             attrs, _, nodes, optional = parse_variable(raw)
             prefix, nsid, eui = nvme_prefix(nodes)
         except (ValueError, UnicodeError, struct.error):
-            continue  # Unrelated/malformed options are never copied or overwritten.
+            continue  # never copy or overwrite these
         if (nsid, eui) != identity:
             continue
         path = b''.join(n[2] for n in nodes)
@@ -173,11 +173,10 @@ def write_entry(directory, number, raw):
             'invalid/reserved boot number')
     parse_variable(raw)
     destination = directory / f'Boot{number}-{GLOBAL}'
-    # O_EXCL reserves an unused name; never truncate an existing firmware variable.
+    # O_EXCL: never truncate an existing firmware variable.
     fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
-        # efivar --write reopens by name and cannot enforce exclusive creation.
-        # Keep the original descriptor so no unrelated variable can be overwritten.
+        # Not efivar --write: it reopens by name and could overwrite another variable.
         require(os.write(fd, raw) == len(raw), 'short efivarfs write')
     finally:
         os.close(fd)

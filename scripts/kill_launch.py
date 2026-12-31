@@ -1,5 +1,3 @@
-"""Container-local launch selection and pidfd signalling; see README safe stopping."""
-
 import os
 from pathlib import Path
 import signal
@@ -9,14 +7,14 @@ PROC = Path('/proc')
 
 
 def identity(pid):
-    """A mount namespace plus exact cgroup membership proves container scope."""
+    """Return a mount namespace and exact cgroup; together they prove container scope."""
     path = PROC / str(pid)
     return (os.readlink(path / 'ns/mnt'), (path / 'cgroup').read_bytes())
 
 
 def process(pid):
     path = PROC / str(pid)
-    # comm can contain spaces and parentheses; fields after its final ')' are fixed.
+    # comm can contain spaces and parentheses.
     fields = (path / 'stat').read_text().rsplit(')', 1)[1].split()
     argv = (path / 'cmdline').read_bytes().split(b'\0')
     return {'pid': pid, 'ppid': int(fields[1]), 'start': fields[19],
@@ -25,7 +23,6 @@ def process(pid):
 
 def ros_root(info):
     argv = info['argv']
-    # The ros2 console script is normally invoked through its Python shebang.
     index = 1 if argv and Path(argv[0]).name.startswith('python') else 0
     return (len(argv) > index + 1 and Path(argv[index]).name == 'ros2'
             and argv[index + 1] in ('launch', 'run'))
@@ -73,8 +70,8 @@ def main(args):
         if expanded == targets:
             break
         targets = expanded
-    # Pin every recipient before signalling. Never signal a numeric PID or group:
-    # either can be reused or include foreign processes in a shared PID namespace.
+    # Never signal a numeric PID or group: PIDs are reused, and with --pid=host a group can hold
+    # foreign processes.
     handles = []
     try:
         for pid in sorted(targets):

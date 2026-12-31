@@ -1,5 +1,3 @@
-"""Regress firstboot authentication decisions without contacting a tailnet."""
-
 import shutil
 import subprocess
 import sys

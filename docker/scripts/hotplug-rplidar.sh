@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 
-# Copied from nvidia realsense hotplug script and "modified" for rplidar
-
-# This script is triggered when a corresponding udev rule is matched with action 
-
 function usage() {
 	echo "Usage: hotplug-rplidar.sh -a <action=add/remove> -d <dev_path> [options]"
 	echo "-a | --action         Action determines whether the device has been added or removed. Valid values are 'add' or 'remove'."
@@ -38,7 +34,6 @@ if [[ -z "$ACTION" || -z "$DEV_PATH" ]]; then
 fi
 
 if [[ "$ACTION" == "add" ]]; then
-    # Create the device node (symlink already handled by udev)
     if [[ ! -e "$DEV_PATH" ]]; then
         mknod -m 666 "$DEV_PATH" c "$MAJOR_VERSION" "$MINOR_VERSION"
         chown root:plugdev "$DEV_PATH"

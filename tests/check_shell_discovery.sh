@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# check_shell_discovery.sh [localhost]: do attached shells see every node and
-# topic? Run as root inside your own agent container with no stack running:
-#   scripts/dexec.sh -r -- bash src/isaac_ros_common/tests/check_shell_discovery.sh
-# Needs a ROS environment only. Two stacks of static_transform_publisher nodes
-# with the environment thornbots-launch.sh gives (LOCALHOST range):
-#   many   36 nodes, the shell's user: participant ids run past 31
-#   user   12 nodes owned by `nobody`: the shell is another user
-# Each is listed REPS (5) times. `localhost` lists them with the shell
-# environment from before dds_env.sh, which fails both.
+# check_shell_discovery.sh [localhost]: run as root in your own container with no stack running.
+# `many`: 36 nodes, so ids run past 31. `user`: 12 nodes owned by another user. `localhost` uses
+# the LOCALHOST range instead of dds_env.sh, and fails both.
 set -uo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root (dexec.sh -r)" >&2; exit 2; }
 MODE="${1:-dds_env}"
@@ -31,7 +25,7 @@ stop_stack() {
 trap stop_stack EXIT
 trap 'exit 130' INT TERM
 
-in_shell() ( # stack user, command: what a shell attached to that stack runs
+in_shell() ( # stack user, command
     export THORNBOTS_STACK_USER="$1"; shift
     if [ "$MODE" = localhost ]; then
         unset FASTRTPS_DEFAULT_PROFILES_FILE

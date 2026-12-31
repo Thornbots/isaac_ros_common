@@ -1,13 +1,5 @@
 # syntax=docker/dockerfile:1.7-labs
-##############################################################################
-# Dockerfile.mac: Jazzy + gz Harmonic for an Apple Silicon Mac, no NVIDIA.
-#
-# Runs sim, localization and the CV benches; not YOLO or anything Isaac ROS.
-# Deps only: bind-mount the workspace at /workspaces/isaac_ros-dev and build
-# there. No display: gz renders its sensors headless on Mesa llvmpipe (no
-# GPU in the VM), and runs are watched in Foxglove (sim's foxglove.launch.py).
-# Context is src/, filtered by Dockerfile.mac.dockerignore. See README.md.
-##############################################################################
+# Dependencies only, for Macs: no Isaac ROS, CUDA or YOLO. Context is src/. See README.md.
 
 FROM ros:jazzy-ros-base
 
@@ -20,8 +12,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/*
 
-# Same rosdep call as install-sim.sh, over every manifest the ignore file
-# lets through (no realsense-yolov8-nitros-bridge, no isaac_ros_common).
 COPY --parents */package.xml /tmp/manifests/
 RUN source /opt/ros/jazzy/setup.bash && \
     apt-get update && \

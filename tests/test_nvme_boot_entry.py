@@ -1,5 +1,3 @@
-"""Binary firmware references and failure cases for bounded NVMe boot creation."""
-
 import importlib.util
 import json
 from pathlib import Path
@@ -41,7 +39,7 @@ class BinaryBootTest(unittest.TestCase):
 
     def test_distinct_routes_to_same_namespace_are_ambiguous(self):
         other = bytearray(WHOLE)
-        other[146] = 1  # Change PCI node, preserving namespace identity.
+        other[146] = 1  # PCI node
         with self.assertRaisesRegex(ValueError, 'ambiguous firmware'):
             boot.select_path({'0001': WHOLE, '0002': bytes(other)}, IDENTITY, SUFFIX)
 

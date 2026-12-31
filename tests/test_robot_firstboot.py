@@ -1,5 +1,3 @@
-"""Exercise firstboot/setup recovery with fixture paths and mocked host commands."""
-
 import json
 import os
 from pathlib import Path
@@ -93,7 +91,6 @@ class RobotFirstbootTest(unittest.TestCase):
         for name in ('pull_robot_image.sh', 'build_robot_overlay.sh'):
             shutil.copy(original / name, scripts / name)
         (scripts / 'check_robot_image.sh').write_text('#!/bin/bash\nexit 0\n')
-        # Stands in for the overlay build inside its container.
         (scripts / 'agent_container.sh').write_text(
             '#!/bin/bash\nexec overlay_build "$@"\n')
         for name in ('check_robot_image.sh', 'agent_container.sh'):
@@ -133,7 +130,7 @@ class RobotFirstbootTest(unittest.TestCase):
                         'startup_install', 'touch', 'sleep', 'chmod'):
             (self.bin / command).symlink_to(mock)
         (self.bin / 'overlay_build').symlink_to(overlay)
-        # Only these safe utilities can fall through to the host implementation.
+        # Only these safe utilities can fall through to the host.
         for command in ('bash', 'dirname', 'readlink', 'cut', 'seq', 'sed',
                         'grep', 'env', 'mkdir', 'rmdir', 'cat', 'cmp', 'find',
                         'mktemp', 'mv', 'rm'):
@@ -290,7 +287,6 @@ class RobotFirstbootTest(unittest.TestCase):
     def test_power_cut_during_overlay_build_does_not_block_the_next_boot(self):
         (self.state_dir / 'overlay-boot').write_text('first-boot\n')
         (self.ws / '.robot-overlay.lock').mkdir()
-        # Same boot: another build may be running, so the lock stays.
         self.assert_not_finished(self.second_boot())
         self.assertTrue((self.ws / '.robot-overlay.lock').is_dir())
         self.boot_id.write_text('second-boot\n')

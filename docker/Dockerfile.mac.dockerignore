@@ -1,4 +1,3 @@
-# Dockerfile.mac needs only the manifests rosdep reads, and the DDS profile.
 *
 !*/package.xml
 realsense-yolov8-nitros-bridge/package.xml

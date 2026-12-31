@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Mac/Colima integration: own containers only; no physical robot operations.
 set -euo pipefail
 SELF="$(cd "$(dirname "$0")/../scripts" && pwd)"
 export DOCKER_HOST="${DOCKER_HOST:-unix://$HOME/.colima/default/docker.sock}"
@@ -36,7 +35,7 @@ export ISAAC_ROS_CONTAINER="$PEER_CONTAINER"
 wait_file /tmp/kill-launch-ready
 for mode in private host; do
     if [ "$mode" = host ]; then
-        # Export a function: agent_container.sh prepends Homebrew to PATH.
+        # A function, because agent_container.sh prepends Homebrew to PATH.
         docker() {
             if [ "${1:-}" = run ]; then
                 shift
@@ -63,7 +62,7 @@ for mode in private host; do
         [[ "$pid" =~ ^[0-9]+$ ]]
         if "$SELF/kill_launch.sh" 1; then exit 1; fi
         if "$SELF/kill_launch.sh" --match dockerd; then exit 1; fi
-        # In host mode this is not PID 1: reject the target's own init/sleep too.
+        # In host mode this is not PID 1: reject the target's own init too.
         if [ "$mode" = host ]; then
             init="$(docker inspect -f '{{.State.Pid}}' "$ISAAC_ROS_CONTAINER")"
             if "$SELF/kill_launch.sh" "$init"; then exit 1; fi
@@ -72,7 +71,7 @@ for mode in private host; do
         if "$SELF/kill_launch.sh" --match foreign.launch.py; then exit 1; fi
         if "$SELF/kill_launch.sh" -f "$pid"; then exit 1; fi
         if [ "$mode" = host ]; then
-            # dockerd and the other container's real ROS tree are visible but foreign.
+            # Visible, but foreign.
             foreign="$(docker exec "$ISAAC_ROS_CONTAINER" pgrep -f '^/usr/bin/python3 /opt/ros/jazzy/bin/ros2 launch /tmp/foreign.launch.py$')"
             daemon="$(docker exec "$ISAAC_ROS_CONTAINER" pgrep -x dockerd | head -1)"
             [ -n "$foreign" ] && [ -n "$daemon" ]
@@ -97,5 +96,4 @@ for mode in private host; do
     if [ "$mode" = host ]; then unset -f docker; fi
     export PATH="$ORIGINAL_PATH"
 done
-# Stop the peer through the same guarded interface before removing it.
 ISAAC_ROS_CONTAINER="$PEER_CONTAINER" "$SELF/kill_launch.sh" --match foreign.launch.py

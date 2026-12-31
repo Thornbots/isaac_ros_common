@@ -1,15 +1,9 @@
 #!/bin/bash
-# robot_setup.sh: the one command after the JetPack 7.2.1 USB installer, run
-# on the robot Orin from the cloned workspace:
-#   sudo ~/workspaces/isaac_ros-dev/src/isaac_ros_common/scripts/robot_setup.sh
-# Passwordless sudo and timezone, jetson_setup.sh (host setup), jetson_trim.sh
-# (headless), isaac-ros-startup's boot service, tailscale login, then
-# MAXN_SUPER and one reboot. Safe to re-run. After it: log in again, run
-# pull_robot_image.sh and then build_robot_overlay.sh (in this directory), copy
-# the model into the workspace (ONNX_REL_PATH in /etc/thornbots/launch.env),
-# and `sudo systemctl start thornbots`.
+# Run once on the robot after the JetPack USB installer, with sudo, from the cloned workspace.
+# Reboots; safe to re-run. Then: pull_robot_image.sh, build_robot_overlay.sh, copy the model
+# (ONNX_REL_PATH in /etc/thornbots/launch.env), and start thornbots.
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive   # robot-firstboot runs this with no terminal
+export DEBIAN_FRONTEND=noninteractive   # robot-firstboot has no terminal
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
 U="${SUDO_USER:?run with sudo from the robot user, not a root shell}"
 HERE="$(dirname "$(readlink -f "$0")")"
@@ -41,20 +35,19 @@ if tailscale status >/dev/null 2>&1; then
     tailscale set --ssh
     echo "tailscale IP $(tailscale ip -4): put it in fastdds_cable.xml and fastdds_udp_only.xml if new"
 elif [ -t 0 ]; then
-    # Prints a login URL to approve; the node joins tag:jetsons.
+    # Prints a login URL to approve.
     tailscale up --ssh --hostname "ts-$(hostname | sed 's/^ts-//')" --advertise-tags=tag:jetsons
 else
     echo "tailscale not logged in and no terminal: later run" \
         "sudo tailscale up --ssh --hostname ts-$(hostname | sed 's/^ts-//') --advertise-tags=tag:jetsons"
 fi
 
-# Firstboot supplies this optional marker; failed setup must remain resumable.
-# Write it before nvpmodel, which may reboot without returning to the caller.
+# Before nvpmodel, which may reboot without returning.
 if [ -n "${ROBOT_SETUP_COMPLETE_FILE:-}" ]; then
     touch -- "$ROBOT_SETUP_COMPLETE_FILE"
 fi
 
 log "MAXN_SUPER and reboot"
 ID=$(sed -n 's/^< POWER_MODEL ID=\([0-9]*\) NAME=MAXN_SUPER >/\1/p' /etc/nvpmodel.conf)
-[ -n "$ID" ] && nvpmodel -m "$ID" --force   # reboots if the mode changes
+[ -n "$ID" ] && nvpmodel -m "$ID" --force   # may reboot
 systemctl reboot

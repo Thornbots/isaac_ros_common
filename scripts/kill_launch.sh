@@ -1,5 +1,4 @@
 #!/bin/bash
-# Host entry point; the helper runs in the immutable target container.
 set -euo pipefail
 SELF="$(dirname "$(realpath "$0")")"
 source "$SELF/container.sh"
@@ -26,5 +25,4 @@ TARGET="$(docker inspect -f '{{.Id}}' "$CONTAINER" 2>/dev/null)" || {
 if ! container_running "$TARGET"; then
     echo "kill_launch.sh: container '$CONTAINER' is not running" >&2; exit 1
 fi
-# stdin transports the helper without assuming this checkout's container path.
 docker exec -i -u "$CONTAINER_USER" "$TARGET" python3 - "$@" < "$SELF/kill_launch.py"

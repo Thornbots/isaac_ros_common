@@ -1,10 +1,6 @@
 #!/bin/bash
-# robot-firstboot.sh: robot-firstboot.service, until setup is done. Stage 1
-# (first boot): tailscale, clone the workspace, robot_setup.sh (reboots).
-# Stage 2 (next boot): pull the registry image, build the overlay, and once a
-# model file is present start thornbots.service and disable this unit. Until
-# then it fails and says what to run. Log: journalctl -u robot-firstboot; state
-# in /var/lib/robot-firstboot. Re-runs a failed stage on the next boot.
+# Stage 1: tailscale, clone, robot_setup.sh (reboots). Stage 2: image, overlay, start thornbots.
+# A failed stage reruns at the next boot. State: /var/lib/robot-firstboot.
 set +x
 set -euo pipefail
 S=/var/lib/robot-firstboot
@@ -42,7 +38,7 @@ if [ ! -e "$S/stage1-done" ]; then
         if [ "$state" = NeedsLogin ]; then
             # An OAuth client secret needs the flags an auth key carries itself.
             key="$TS_AUTHKEY"; [[ "$key" == tskey-client-* ]] && key+="?ephemeral=false&preauthorized=true"
-            # up can echo its authkey in a suggested command on preference errors.
+            # Discard output: up can echo its authkey in a suggested command.
             if ! timeout 120 tailscale up --ssh --hostname "$ROBOT_HOSTNAME" \
                 --advertise-tags=tag:jetsons --accept-dns=false --authkey "$key" >/dev/null 2>&1; then
                 echo "Tailscale authentication failed; check network and saved preferences, then retry firstboot." >&2
@@ -56,8 +52,7 @@ if [ ! -e "$S/stage1-done" ]; then
         fi
     fi
     command -v git >/dev/null || apt-get install -y -q git
-    # src appears only once clone, submodules and branches all succeeded, so an
-    # interrupted attempt starts over and a finished one is never touched again.
+    # src appears only once everything succeeded, so an interrupted attempt starts over.
     if [ ! -d "$WS/src/.git" ]; then
         as_user mkdir -p "$WS"
         as_user rm -rf "$WS/src.partial"
@@ -68,7 +63,7 @@ if [ ! -e "$S/stage1-done" ]; then
         as_user mv "$WS/src.partial" "$WS/src"
     fi
     as_user "$WS/src/isaac_ros_common/scripts/setup_workspace.sh"
-    # Setup records completion before its final power-mode change can reboot.
+    # robot_setup.sh records completion itself, because its power-mode change can reboot.
     SUDO_USER="$ROBOT_USER" ROBOT_SETUP_COMPLETE_FILE="$S/stage1-done" \
         bash "$WS/src/isaac_ros_common/scripts/robot_setup.sh"
     exit 0
@@ -78,7 +73,7 @@ fail() {
     printf '%s\n' "ERROR: $1" "${@:2}" "Then run: sudo systemctl start robot-firstboot" >&2
     exit 1
 }
-# What thornbots-start.sh requires before it starts the overlay.
+# Keep equal to what thornbots-start.sh requires.
 overlay_ready() {
     [ -f "$WS/install/local_setup.bash" ] && [ -s "$WS/.robot-image" ] &&
         cmp -s "$WS/.robot-image" "$WS/.robot-overlay-image"
@@ -97,7 +92,6 @@ if [ ! -e "$S/image-done" ]; then
             [ ! -d "$WS/.robot-overlay.lock" ] || rmdir "$WS/.robot-overlay.lock"
         fi
         echo "$boot_id" > "$S/overlay-boot"
-        # The registry publishes one image per workspace branch.
         branch=$(as_user git -C "$WS/src" rev-parse --abbrev-ref HEAD)
         tag="${branch//\//-}-arm64-jetpack"
         if ! { as_user "$helpers/pull_robot_image.sh" "$tag" &&

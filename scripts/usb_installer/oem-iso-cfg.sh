@@ -1,9 +1,5 @@
 #!/bin/bash
-# oem-iso-cfg.sh: NVIDIA's installer runs this inside the new system at the
-# end of install (the oem-iso-cfg kernel flag), offline, as root, from
-# /cdrom/oemdata. Makes the robot user in place of nooemconfig's nvidia user,
-# sets hostname, SSH key, sudo, timezone and Wi-Fi, boots headless, and
-# enables robot-firstboot.service to finish setup once the network is up.
+# NVIDIA's installer runs this in the new system at the end of install, offline, as root.
 set -euo pipefail
 D=/cdrom/oemdata
 # shellcheck source=/dev/null
@@ -18,7 +14,7 @@ groups=$(for g in sudo adm dialout video plugdev i2c gpio render audio; do
     getent group "$g" >/dev/null && printf '%s,' "$g"; done)
 id "$ROBOT_USER" >/dev/null 2>&1 ||
     useradd -m -s /bin/bash -G "${groups%,}" -p "$PASSWORD_HASH" "$ROBOT_USER"
-# Sort after installer-provided user rules; validate the effective sudo config.
+# zz- sorts after the installer's own rules.
 sudoers="/etc/sudoers.d/zz-robot-nopasswd"
 printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$ROBOT_USER" > "$sudoers"
 chmod 440 "$sudoers"
@@ -33,7 +29,6 @@ sed -i '/^127\.0\.1\.1/d' /etc/hosts; echo "127.0.1.1 $ROBOT_HOSTNAME" >> /etc/h
 ln -sf /usr/share/zoneinfo/America/New_York /etc/localtime
 echo America/New_York > /etc/timezone
 
-# Open Wi-Fi (the campus network) for first boot; NetworkManager keyfile.
 if [ -n "$WIFI_SSID" ]; then
     f="/etc/NetworkManager/system-connections/$WIFI_SSID.nmconnection"
     printf '[connection]\nid=%s\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid=%s\n\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n' \
@@ -50,5 +45,5 @@ install -m 755 "$D/robot-firstboot.sh" /usr/local/sbin/robot-firstboot.sh
 install -m 644 "$D/robot-firstboot.service" /etc/systemd/system/robot-firstboot.service
 systemctl enable robot-firstboot.service
 
-# The OEM hook is appended after NVIDIA command_65/66; repair their USB choice.
+# After NVIDIA's late commands, which can put the USB stick first.
 bash "$D/finish-boot-order.sh"

@@ -1,4 +1,3 @@
-"""Exercise robot image pinning and offline overlay orchestration."""
 import os
 from pathlib import Path
 import shutil

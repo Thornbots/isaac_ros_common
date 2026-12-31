@@ -1,4 +1,3 @@
-"""Run the real build body with inert ROS/colcon boundaries on the host."""
 import os
 from pathlib import Path
 import subprocess

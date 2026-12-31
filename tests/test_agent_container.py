@@ -1,4 +1,3 @@
-"""Exercise real lifecycle functions with inert Docker, lock and VM boundaries."""
 import os
 from pathlib import Path
 import select
@@ -274,8 +273,6 @@ cmd_clean -t 1
 
 
 class LockTest(unittest.TestCase):
-    """The real lock functions against a private lock file."""
-
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

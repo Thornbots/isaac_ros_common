@@ -1,12 +1,6 @@
 #!/bin/bash
-# jetson_setup.sh: host setup for an Orin Nano on JetPack 7.2.1 (L4T R39.2.1),
-# run once after the USB installer and oem-config: JetPack components,
-# Docker, NVIDIA container toolkit and isaac-ros-cli, plus robot host settings.
-# Run as the robot user:
-#   sudo ./jetson_setup.sh
-# It replaces and restarts Docker, so it refuses to run while a build or
-# container is up (--force overrides). Reboot afterwards.
-# Safe to re-run.
+# Host setup for an Orin Nano on JetPack 7.2.1: sudo ./jetson_setup.sh as the robot user, then
+# reboot. Restarts Docker, so it refuses while a build or container is up (--force overrides).
 set -euo pipefail
 
 [ "$(id -u)" = 0 ] || { echo "run with sudo" >&2; exit 1; }
@@ -20,17 +14,14 @@ fi
 grep -q '^# R39' /etc/nv_tegra_release || echo "warning: written for L4T R39" >&2
 log() { printf '\n== %s\n' "$*"; }
 
-# First, before apt touches the toolkit: its postinst enables
-# nvidia-cdi-refresh, which in nvml mode opens the GPU at boot. On 2026-09-27
-# that left nvgpu dead for the whole boot (ACR bootstrap failed). CSV mode
-# never opens the GPU.
+# Before apt touches the toolkit: its postinst enables nvidia-cdi-refresh, which in nvml mode
+# opens the GPU at boot and can leave it dead until a reboot.
 log "CDI refresh in CSV mode"
 mkdir -p /etc/nvidia-container-toolkit
 echo NVIDIA_CTK_CDI_GENERATE_MODE=csv > /etc/nvidia-container-toolkit/nvidia-cdi-refresh.env
 
 log "apt packages"
-# A debs/ dir beside this script (the installer stick) seeds apt's cache;
-# apt checks each .deb against its index, so stale files are just ignored.
+# The installer stick's debs/ seeds apt's cache; apt ignores stale files.
 DEBS="$(dirname "$(readlink -f "$0")")/debs"
 [ -d "$DEBS" ] && cp -n "$DEBS"/*.deb /var/cache/apt/archives/ 2>/dev/null || true
 apt-get update -q
@@ -38,10 +29,8 @@ apt-get install -y -q nvidia-jetpack nvidia-container pva-allow-2 \
     git-lfs jq curl python3-pip
 nvidia-ctk cdi generate --mode=csv --output=/var/run/cdi/nvidia.yaml
 
-# nvidia-container ships nv-install-docker.service, which swaps Ubuntu's
-# docker.io for Docker CE on a 30 s retry after apt exits, stopping Docker
-# whenever it lands. Run it here instead. Its own `systemctl start docker`
-# fails after the swap (docker.socket is stale), so start Docker ourselves.
+# NVIDIA's unit swaps docker.io for Docker CE 30 s after apt exits, stopping Docker whenever it
+# lands, so run it here. Its own `systemctl start docker` fails: start Docker ourselves.
 log "Docker CE (NVIDIA's nv-install-docker, run in order)"
 if [ -f /etc/systemd/nv-install-docker.sh ]; then
     systemctl disable nv-install-docker.service
@@ -63,13 +52,11 @@ K=/usr/share/keyrings/nvidia-isaac-ros.gpg
 echo "deb [signed-by=$K] https://isaac.download.nvidia.com/isaac-ros/release-4 noble-jetpack main" \
     > /etc/apt/sources.list.d/nvidia-isaac-ros.list
 apt-get update -q
-# confold: the file emptied below is a conffile; an upgrade must not stop to ask.
+# confold: the file emptied below is a conffile, and an upgrade must not stop to ask.
 apt-get install -y -q -o Dpkg::Options::=--force-confold isaac-ros-cli
 isaac-ros init docker
 
-# The stock file mounts ~/.ssh, ~/.aws, ~/.cache, ~/.config, ~/.gitconfig and
-# ~/.bash_history into `isaac-ros activate` containers. The robot stack uses none
-# of them. ~/.isaac_ros_dev-dockerargs still adds args; undo: docker/README.md.
+# The stock file mounts ~/.ssh, ~/.aws and more. Undo: docker/README.md.
 log "isaac-ros activate: no host credential mounts"
 A=/etc/isaac-ros-cli/.isaac_ros_dev-dockerargs
 if [ -s "$A" ]; then mv "$A" "$A.stock"; fi
@@ -77,7 +64,7 @@ install -m 644 /dev/null "$A"
 
 log "groups: docker, dialout (ttyTHS1 serial bridge)"
 usermod -aG docker,dialout "$U"
-systemctl disable --now nvgetty.service 2>/dev/null || true  # absent on R39
+systemctl disable --now nvgetty.service 2>/dev/null || true
 
 log "USB autosuspend off (cameras drop out)"
 X=/boot/extlinux/extlinux.conf
@@ -87,9 +74,7 @@ if ! grep -q 'usbcore.autosuspend=-1' "$X"; then
 fi
 echo -1 > /sys/module/usbcore/parameters/autosuspend
 
-# NVIDIA's start script bridges "usb0" for both RNDIS and NCM, but NCM comes
-# up as usb1, so it never joins l4tbr0. macOS speaks only NCM: no link, no
-# 192.168.55.1. Bridge each function by the ifname the gadget reports.
+# NVIDIA's script bridges only usb0, but NCM, the only mode macOS speaks, comes up as usb1.
 log "USB device mode: bridge the NCM link too (macOS hosts)"
 cat > /usr/local/sbin/l4t-usb-bridge-all <<'EOF'
 #!/bin/sh
@@ -152,9 +137,7 @@ systemctl restart docker
 
 docker info 2>/dev/null | grep -E 'Default Runtime' || true
 
-# nvpmodel drops the change unless you let it reboot (answering the prompt
-# NO left 25W on 2026-09-30), so --force: it reboots now if the mode differs.
-# NO_REBOOT=1 (robot_setup.sh) leaves this step to the caller.
+# Without --force nvpmodel prompts, and declining the reboot drops the change.
 ID=$(sed -n 's/^< POWER_MODEL ID=\([0-9]*\) NAME=MAXN_SUPER >/\1/p' /etc/nvpmodel.conf)
 if [ "${NO_REBOOT:-0}" = 1 ]; then
     log "done; caller sets MAXN_SUPER (ID ${ID:-?}) and reboots"

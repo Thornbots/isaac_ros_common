@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Compare the dependency inputs available in existing published robot images."""
 from pathlib import Path
 import sys
 
@@ -17,7 +16,6 @@ PACKAGES = {
 
 
 def tree(root):
-    """Compare all runtime/build files; README and Markdown docs are not inputs."""
     return {str(p.relative_to(root)): ('link', p.readlink().as_posix()) if p.is_symlink()
             else ('file', p.read_bytes())
             for p in root.rglob('*')

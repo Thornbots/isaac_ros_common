@@ -1,12 +1,5 @@
 # syntax=docker/dockerfile:1.7-labs
-##############################################################################
-# Dockerfile.thornbots: Thornbots top layer over Isaac ROS 4.6 (Jazzy).
-#
-# isaac-ros-cli builds it as isaac_ros -> realsense -> thornbots. Context is
-# isaac_ros-dev/src/ (context_overrides in scripts/.build_image_layers.yaml),
-# so every COPY path is relative to src/. Sources come from the checked-out
-# submodules. 1.7-labs is for COPY --parents/--exclude. See README.md.
-##############################################################################
+# Context is src/, so every COPY path is relative to it. See README.md.
 
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -15,8 +8,7 @@ LABEL org.opencontainers.image.source="https://github.com/Thornbots/thornbots_wo
 
 SHELL ["/bin/bash", "-c"]
 
-# Capped so the Jetson/build host doesn't OOM: -j6 compiler jobs,
-# 3 concurrent packages. --symlink-install keeps sources live-editable.
+# Capped so the Jetson or build host doesn't run out of memory.
 ENV MAKEFLAGS="-j6"
 ENV COLCON_OPTS="--symlink-install \
     --parallel-workers 3 \
@@ -26,14 +18,8 @@ ENV COLCON_OPTS="--symlink-install \
 ENV ROS_WS=/workspaces/ros2_ws
 ENV ROS_SETUP=/opt/ros/jazzy/setup.bash
 
-##############################################################################
-# LAYER 1: build tools and the Isaac ROS binary packages
-##############################################################################
-# Hold TensorRT at the JetPack 7.2.1 release that ros-jazzy-isaac-ros-tensor-rt
-# requires exactly; the NVIDIA repo also serves 11.x (cuda13.4), which apt
-# would otherwise pick and then fail to resolve. apt uses the first matching
-# pin in file order, so 00- must sort before the base's 20-isaac-ros-jetson.pref
-# (libnv* at 1002 for every version).
+# Hold TensorRT at the release isaac-ros-tensor-rt requires, or apt picks 11.x and fails.
+# The first matching pin wins, so 00- must sort before the base's 20-isaac-ros-jetson.pref.
 RUN printf '%s\n' \
     'Package: tensorrt* libnvinfer* python3-libnvinfer* libnvonnxparsers*' \
     'Pin: version 10.16.2.10-1+cuda13.2' \
@@ -53,15 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-foxglove-bridge \
     && rm -rf /var/lib/apt/lists/*
 
-# gz-sim is not installed: real hardware never launches it. For `sim`, run
-# isaac_ros_common/docker/scripts/install-sim.sh in the container.
-
-##############################################################################
-# LAYER 2: dependencies, resolved by rosdep from the manifests
-#
-# Manifests only, so this layer survives source edits. --skip-keys is
-# load-bearing; see README.md.
-##############################################################################
+# Manifests only, so source edits keep this layer. --skip-keys protects the custom librealsense.
 COPY --parents */package.xml ${ROS_WS}/src/
 RUN source ${ROS_SETUP} && \
     apt-get update && \
@@ -69,12 +47,7 @@ RUN source ${ROS_SETUP} && \
         --skip-keys "realsense2_camera realsense2_camera_msgs librealsense2" \
     && rm -rf /var/lib/apt/lists/*
 
-##############################################################################
-# Fast DDS 2.14.8 or newer (malformed discovery/data packet crashes and
-# resource exhaustion). The base layers ship 2.14.7, so upgrade explicitly;
-# the build fails below 2.14.8. fastcdr and rmw_fastrtps move with it. Change
-# the REFRESH value to re-run apt on a cached layer.
-##############################################################################
+# Fast DDS below 2.14.8 crashes on malformed packets. Change the value to rerun apt when cached.
 ARG FASTDDS_REFRESH=2026-12-27
 RUN : "${FASTDDS_REFRESH}" && apt-get update && \
     apt-get install -y --no-install-recommends --only-upgrade \
@@ -83,13 +56,7 @@ RUN : "${FASTDDS_REFRESH}" && apt-get update && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' ros-jazzy-fastrtps)" ge 2.14.8 && \
     rm -rf /var/lib/apt/lists/*
 
-##############################################################################
-# LAYER 3: our packages, one COPY and one colcon build.
-#
-# .dockerignore already drops sim/, the sim-only robot_localization fork (rosdep
-# installs the apt package) and all of isaac_ros_common but docker/.
-# Directory name != package name for four of them, hence the explicit list.
-##############################################################################
+# Directory and package names differ for four of these, hence the explicit list.
 COPY --exclude=isaac_ros_common --exclude=*.md --exclude=.dockerignore . ${ROS_WS}/src/
 RUN cd ${ROS_WS} && \
     source ${ROS_SETUP} && \
@@ -103,13 +70,6 @@ RUN cd ${ROS_WS} && \
         thornbots_pkg \
         realsense_yolov8_nitros_bridge
 
-##############################################################################
-# LAYER 4: config files, entrypoint addition, shell environment
-#
-# RealSense 60 fps profiles over the stock ones, the DDS profile, the
-# rplidar udev rule, and `dialout` for the container user (serial devices).
-# ROS_DOMAIN_ID is 1 until every machine moves to 0 (docs/ROADMAP.md T38).
-##############################################################################
 COPY isaac_ros_common/docker /opt/thornbots/docker
 ARG ROS_DOMAIN_ID=1
 RUN D=/opt/thornbots/docker && \

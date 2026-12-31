@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Container shells while remote DDS is off (dds_env.sh): shared memory plus
-  loopback UDP; nothing leaves this machine. The LOCALHOST discovery range is
-  not used: it announces only to participant ids 0-31, so a shell past id 31
-  never finds a LOCALHOST node past id 31. Peers here are ids 0-119, all a
-  domain has ports for; ids 120-127 would be ports of the next domain.
-  Same transports as thornbots_pkg/config/fastdds_local.xml. Do not combine
-  with ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST.
--->
+<!-- Same transports as thornbots_pkg/config/fastdds_local.xml. Do not combine with
+     ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST. Peer range stays at 120: a domain has ports for
+     ids 0-119, and higher ones reach the next domain. -->
 <dds xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <profiles>
     <transport_descriptors>
