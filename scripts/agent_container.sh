@@ -298,6 +298,8 @@ cmd_up() {
     local args=(run --pull never --network "$network" -d --init --name "$c" --shm-size=2g
         --label "$LABEL=$task" --label "thornbots.invocation=$INVOCATION" --label "thornbots.domain=$dom" --label "thornbots.partition=$part"
         --label "thornbots.src=$src" --label "thornbots.artifacts=$artifacts" --label "thornbots.created=$now"
+        # Above every agent domain's DDS ports: an outgoing socket on one drops all discovery sent there.
+        --sysctl "net.ipv4.ip_local_port_range=$((7400 + 250 * (DOM_MAX + 1))) 65535"
         -e "ROS_DOMAIN_ID=$dom" -e "GZ_PARTITION=$part"
         -e "THORNBOTS_ROS_DOMAIN_ID=$dom" -e "THORNBOTS_GZ_PARTITION=$part"
         -e "THORNBOTS_REMOTE_DDS=$([ "$allow_dds" -eq 1 ] && echo true || echo false)"

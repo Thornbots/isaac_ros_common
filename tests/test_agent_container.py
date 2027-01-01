@@ -151,6 +151,12 @@ class AgentContainerTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('-T is only supported on Colima', result.stderr)
 
+    def test_outgoing_ports_start_after_the_last_agent_domain(self):
+        result, files = self.exercise('normal')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        last = int(SOURCE.split('DOM_MAX=')[1].split()[0])
+        self.assertIn(f'--sysctl net.ipv4.ip_local_port_range={7400 + 250 * (last + 1)} 65535', files['calls'])
+
     def test_build_only_ci_can_disable_gpu_without_changing_robot_default(self):
         for gpu in ['all', 'none']:
             result, files = self.exercise('normal', gpu=gpu)
