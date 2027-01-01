@@ -9,6 +9,8 @@ source "${ROS_SETUP}"
 # isaac_ros_common is left out: it would pull ~3 GB of CUDA torch. The realsense keys are
 # skipped because the CLI builds those from source.
 apt-get update
+# Images from before the Rust nodes lack the toolchain.
+apt-get install -y --no-install-recommends cargo-1.97 rustc-1.97 rustfmt-1.97 rust-1.97-clippy
 SKIP_DIRS=(isaac_ros_common)
 SKIP_KEYS="realsense2_camera realsense2_camera_msgs"
 if [ -d /opt/ros/jazzy/share/isaac_ros_nitros_image_type ]; then

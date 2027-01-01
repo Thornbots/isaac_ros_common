@@ -48,6 +48,20 @@ class ContractTest(unittest.TestCase):
             self.assertEqual(self.errors(), [f'{directory}/package.xml'])
             manifest.write_text('<package/>')
 
+    def test_changed_added_and_removed_cargo_locks_are_rejected(self):
+        for root in [self.source, self.baked]:
+            (root / 'nav_pkg/rust').mkdir()
+        local = self.source / 'nav_pkg/rust/Cargo.lock'
+        baked = self.baked / 'nav_pkg/rust/Cargo.lock'
+        local.write_text('crates')
+        self.assertEqual(self.errors(), ['nav_pkg/rust/Cargo.lock'])
+        baked.write_text('crates')
+        self.assertEqual(self.errors(), [])
+        baked.write_text('other crates')
+        self.assertEqual(self.errors(), ['nav_pkg/rust/Cargo.lock'])
+        local.unlink()
+        self.assertEqual(self.errors(), ['nav_pkg/rust/Cargo.lock'])
+
     def test_entire_docker_tree_includes_dockerfile_config_and_extra_files(self):
         for name in ['Dockerfile.thornbots', 'config', 'new-file']:
             path = self.docker / name

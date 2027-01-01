@@ -4,6 +4,8 @@ set -eo pipefail
 cd /workspaces/isaac_ros-dev
 source /opt/ros/jazzy/setup.bash
 export MAKEFLAGS=-j2
+# The image already holds every crate the Cargo.lock files name.
+export CARGO_HOME=/opt/cargo CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2
 # The Orins' GPU is sm_87.
 export CUDACXX=/usr/local/cuda/bin/nvcc
 export PATH="/usr/local/cuda/bin:$PATH"

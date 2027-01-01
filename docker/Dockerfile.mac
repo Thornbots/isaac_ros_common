@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     libgl1-mesa-dri \
     mesa-vulkan-drivers \
+    cargo-1.97 rustc-1.97 rustfmt-1.97 rust-1.97-clippy \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --parents */package.xml /tmp/manifests/

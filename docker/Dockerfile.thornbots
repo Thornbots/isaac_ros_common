@@ -39,6 +39,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-foxglove-bridge \
     && rm -rf /var/lib/apt/lists/*
 
+# The Rust nodes. CARGO_HOME keeps their crates for the robots' offline overlay builds.
+ENV CARGO_HOME=/opt/cargo
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cargo-1.97 rustc-1.97 rustfmt-1.97 rust-1.97-clippy \
+    && rm -rf /var/lib/apt/lists/*
+
 # Manifests only, so source edits keep this layer. --skip-keys protects the custom librealsense.
 COPY --parents */package.xml ${ROS_WS}/src/
 RUN source ${ROS_SETUP} && \
@@ -68,7 +74,9 @@ RUN cd ${ROS_WS} && \
         sentry_localization \
         thornbots_nav \
         thornbots_pkg \
-        realsense_yolov8_nitros_bridge
+        realsense_yolov8_nitros_bridge && \
+    rm -rf build/*/rust_target/release/{deps,build,incremental,.fingerprint} && \
+    chmod -R a+rwX "${CARGO_HOME}"
 
 COPY isaac_ros_common/docker /opt/thornbots/docker
 ARG ROS_DOMAIN_ID=1
