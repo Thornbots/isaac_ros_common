@@ -53,8 +53,8 @@ uses the pinned image and overlay, not `isaac-ros activate`.
   last successful overlay build; startup refuses to run unless it equals
   `.robot-image`. `.robot-overlay.lock` means a build is running: remove a stale
   one only after checking.
-- **Compatibility.** `--check` compares `docker/` (except Markdown) and the eight
-  `package.xml` files with the image. On a mismatch, pull a matching tag or publish
+- **Compatibility.** `--check` compares `docker/` (except Markdown), the eight
+  `package.xml` files and the packages' `rust/Cargo.lock` files with the image. On a mismatch, pull a matching tag or publish
   a new image. It can't see CLI base-layer changes: after changing the CLI release
   or base configuration, pull a newly published image.
 - **Engines.** After a base update that changes TensorRT or CUDA, regenerate the
@@ -63,7 +63,8 @@ uses the pinned image and overlay, not `isaac-ros activate`.
   no workspace pins it.
 - **Don't move the workspace** or reuse another checkout's `build/` and `install/`:
   the symlink install holds absolute paths.
-- **Offline.** Check and build never pull or install. Set `ISAAC_AGENT_GPU=none`
+- **Offline.** Check and build never pull or install. Crates come from the image's
+  `/opt/cargo`, so a changed `Cargo.lock` needs a new image. Set `ISAAC_AGENT_GPU=none`
   on a build host without a GPU.
 - **A new package** must be added to every package list: `--packages-select` in
   `Dockerfile.thornbots`, `packages` and `paths` in `scripts/robot_overlay_build.sh`

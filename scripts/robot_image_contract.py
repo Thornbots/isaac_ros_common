@@ -33,6 +33,14 @@ def mismatches(source, docker, baked_source):
         baked = baked_source / directory / 'package.xml'
         if not local.is_file() or not baked.is_file() or local.read_bytes() != baked.read_bytes():
             errors.append(f'{directory}/package.xml')
+        # Offline, cargo has only the crates of the lock files the image was built from.
+        locks = {lock.relative_to(root / directory)
+                 for root in (source, baked_source)
+                 for lock in (root / directory).glob('rust/**/Cargo.lock')}
+        for lock in sorted(locks):
+            local, baked = source / directory / lock, baked_source / directory / lock
+            if not local.is_file() or not baked.is_file() or local.read_bytes() != baked.read_bytes():
+                errors.append(f'{directory}/{lock}')
     return errors
 
 
